@@ -162,6 +162,13 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
     masih_dalam_penanganan: { label: 'Dalam Penanganan', color: 'bg-orange-100 text-orange-800 border-orange-200' },
   };
 
+  const reasonLabelMap: Record<VisitReason, { label: string; color: string }> = {
+    sakit: { label: 'Sakit', color: 'bg-sky-50 text-sky-800 border-sky-200' },
+    cedera: { label: 'Cedera', color: 'bg-rose-50 text-rose-800 border-rose-200' },
+    pemeriksaan_rutin: { label: 'Pemeriksaan Rutin', color: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+    lainnya: { label: 'Lainnya', color: 'bg-slate-100 text-slate-700 border-slate-200' },
+  };
+
   const handleExportExcel = () => {
     ExportService.exportUksVisitsToExcel(filteredVisits, assessmentsMap, unitMap);
   };
@@ -666,10 +673,18 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
                         </div>
                       </td>
                       <td className="py-3.5 px-4 max-w-xs">
-                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 mr-1.5">
-                          {visit.visit_reason}
-                        </span>
-                        <span className="text-slate-800">{visit.main_complaint}</span>
+                        <div className="flex flex-col items-start gap-1.5">
+                          <span
+                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              reasonLabelMap[visit.visit_reason]?.color || 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {reasonLabelMap[visit.visit_reason]?.label || visit.visit_reason.replace(/_/g, ' ')}
+                          </span>
+                          <p className="text-slate-800 leading-relaxed break-words">
+                            {visit.main_complaint}
+                          </p>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-slate-700">
                         {asm ? (
