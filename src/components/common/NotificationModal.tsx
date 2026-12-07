@@ -2,8 +2,8 @@
  * In-App Notification Center Drawer for LUKS
  */
 
-import React from 'react';
-import { Bell, X, Check, Activity, HeartPulse, Clock, AlertTriangle, Info } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Bell, X, Check, Activity, HeartPulse, Clock, AlertTriangle, Info, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DataService } from '../../services/dataService';
 import { AppNotification } from '../../types/database';
@@ -20,17 +20,52 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   onNavigateToRecord,
 }) => {
   const { currentUser } = useAuth();
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+
+  useEffect(() => {
+    const handleRefresh = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('luks-notifications-updated', handleRefresh);
+    window.addEventListener('luks-supabase-synced', handleRefresh);
+    return () => {
+      window.removeEventListener('luks-notifications-updated', handleRefresh);
+      window.removeEventListener('luks-supabase-synced', handleRefresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setConfirmClear(false);
+    }
+  }, [isOpen]);
+
   if (!isOpen || !currentUser) return null;
 
+  // Include refreshTick in dependency/render so list stays up-to-date
   const notifications = DataService.getNotifications(currentUser.id);
   const unreadCount = notifications.filter((n) => !n.is_read).length;
+  void refreshTick;
 
   const handleMarkAllRead = () => {
     DataService.markAllNotificationsAsRead(currentUser.id);
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleClearNotifications = async () => {
+    setIsClearing(true);
+    try {
+      await DataService.clearNotifications(currentUser.id);
+      setConfirmClear(false);
+      setRefreshTick((t) => t + 1);
+    } finally {
+      setIsClearing(false);
+    }
   };
 
   const handleItemClick = (notif: AppNotification) => {
     DataService.markNotificationAsRead(notif.id);
+    setRefreshTick((t) => t + 1);
     if (notif.target_record_type && onNavigateToRecord) {
       onNavigateToRecord(notif.target_record_type, notif.target_record_id);
       onClose();
@@ -68,6 +103,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
           >
@@ -76,16 +112,60 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
         </div>
 
         {/* Action bar */}
-        {unreadCount > 0 && (
-          <div className="px-4 py-2 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between">
-            <span className="text-[11px] text-blue-800 font-medium">Tandai sudah dibaca:</span>
-            <button
-              onClick={handleMarkAllRead}
-              className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 hover:underline"
-            >
-              <Check className="w-3.5 h-3.5" />
-              Tandai Semua
-            </button>
+        {notifications.length > 0 && (
+          <div className="px-4 py-2.5 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between gap-2">
+            {confirmClear ? (
+              <div className="flex items-center justify-between w-full gap-2">
+                <span className="text-[11px] font-semibold text-rose-700">
+                  Hapus semua ({notifications.length}) notifikasi?
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    disabled={isClearing}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearNotifications}
+                    disabled={isClearing}
+                    className="px-2.5 py-1 text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition disabled:opacity-50"
+                  >
+                    {isClearing ? 'Menghapus...' : 'Ya, Hapus'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {unreadCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-blue-100/70 transition"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Tandai Semua
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    Semua sudah dibaca
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="text-xs font-bold text-rose-600 hover:text-rose-800 flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-rose-100/70 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear Notification
+                </button>
+              </>
+            )}
           </div>
         )}
 

@@ -71,15 +71,28 @@ export const Header: React.FC<HeaderProps> = ({
 
   // Check notifications & Supabase connection
   useEffect(() => {
-    if (currentUser) {
-      const notifs = DataService.getNotifications(currentUser.id);
-      setUnreadCount(notifs.filter((n) => !n.is_read).length);
-    }
+    const refreshUnreadCount = () => {
+      if (currentUser) {
+        const notifs = DataService.getNotifications(currentUser.id);
+        setUnreadCount(notifs.filter((n) => !n.is_read).length);
+      } else {
+        setUnreadCount(0);
+      }
+    };
+
+    refreshUnreadCount();
+
+    window.addEventListener('luks-notifications-updated', refreshUnreadCount);
+    window.addEventListener('luks-supabase-synced', refreshUnreadCount);
 
     const unsubscribe = SupabaseSyncService.subscribe((status) => {
       setSupabaseConnected(status.isConnected);
     });
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      window.removeEventListener('luks-notifications-updated', refreshUnreadCount);
+      window.removeEventListener('luks-supabase-synced', refreshUnreadCount);
+    };
   }, [currentUser]);
 
   const roleLabelMap: Record<UserRole, { label: string; color: string }> = {

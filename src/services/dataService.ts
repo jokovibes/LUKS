@@ -171,6 +171,7 @@ export class DataService {
     };
     notifs.unshift(newNotif);
     localDb.setNotifications(notifs);
+    this.emitNotificationsUpdated();
     SupabaseSyncService.upsertRecord('app_notifications', newNotif);
   }
 
@@ -1013,25 +1014,90 @@ export class DataService {
   }
 
   // --- NOTIFICATIONS ---
-  static getNotifications(userId: string): AppNotification[] {
-    return localDb.getNotifications().filter((n) => n.recipient_user_id === userId);
-  }
-
-  static markNotificationAsRead(id: string) {
-    const notifs = localDb.getNotifications();
-    const target = notifs.find((n) => n.id === id);
-    if (target) {
-      target.is_read = true;
-      localDb.setNotifications(notifs);
+  private static emitNotificationsUpdated() {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('luks-notifications-updated'));
     }
   }
 
-  static markAllNotificationsAsRead(userId: string) {
+  static getNotifications(userId: string): AppNotification[] {
+    const targetUuid = ensureUuid(userId);
+    return localDb
+      .getNotifications()
+      .filter((n) => n.recipient_user_id === userId || ensureUuid(n.recipient_user_id) === targetUuid)
+      .sort((a, b) => (new Date(b.created_at).getTime() || 0) - (new Date(a.created_at).getTime() || 0));
+  }
+
+  static async markNotificationAsRead(id: string): Promise<void> {
+    const targetIdUuid = ensureUuid(id);
     const notifs = localDb.getNotifications();
+    const target = notifs.find((n) => n.id === id || ensureUuid(n.id) === targetIdUuid);
+    if (target) {
+      target.is_read = true;
+      localDb.setNotifications(notifs);
+      this.emitNotificationsUpdated();
+    }
+
+    if (supabase) {
+      try {
+        await supabase
+          .from('app_notifications')
+          .update({ is_read: true })
+          .eq('id', targetIdUuid);
+      } catch (err) {
+        console.warn('Gagal memperbarui status baca notifikasi di Supabase:', err);
+      }
+    }
+  }
+
+  static async markAllNotificationsAsRead(userId: string): Promise<void> {
+    const targetUuid = ensureUuid(userId);
+    const notifs = localDb.getNotifications();
+    let changed = false;
     notifs.forEach((n) => {
-      if (n.recipient_user_id === userId) n.is_read = true;
+      if ((n.recipient_user_id === userId || ensureUuid(n.recipient_user_id) === targetUuid) && !n.is_read) {
+        n.is_read = true;
+        changed = true;
+      }
     });
-    localDb.setNotifications(notifs);
+    if (changed) {
+      localDb.setNotifications(notifs);
+      this.emitNotificationsUpdated();
+    }
+
+    if (supabase) {
+      try {
+        await supabase
+          .from('app_notifications')
+          .update({ is_read: true })
+          .eq('recipient_user_id', targetUuid);
+      } catch (err) {
+        console.warn('Gagal menandai semua notifikasi sebagai dibaca di Supabase:', err);
+      }
+    }
+  }
+
+  static async clearNotifications(userId: string): Promise<boolean> {
+    const targetUuid = ensureUuid(userId);
+    const notifs = localDb.getNotifications();
+    const remaining = notifs.filter(
+      (n) => !(n.recipient_user_id === userId || ensureUuid(n.recipient_user_id) === targetUuid)
+    );
+    localDb.setNotifications(remaining);
+    this.emitNotificationsUpdated();
+
+    if (supabase) {
+      try {
+        await supabase
+          .from('app_notifications')
+          .delete()
+          .eq('recipient_user_id', targetUuid);
+      } catch (err) {
+        console.warn('Gagal menghapus notifikasi di Supabase:', err);
+      }
+    }
+
+    return true;
   }
 
   // --- SYSTEM SETTINGS ---
