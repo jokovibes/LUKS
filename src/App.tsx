@@ -225,7 +225,7 @@ function MainApp() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col antialiased">
-      <div className="flex flex-1">
+      <div className="flex flex-1 min-w-0">
         {/* Dynamic Sidebar */}
         <Sidebar
           activeTab={activeTab}

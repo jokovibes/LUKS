@@ -2,7 +2,7 @@
  * Master Data Karyawan & Guru - LUKS
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Users,
   Search,
@@ -13,20 +13,21 @@ import {
   CheckCircle2,
   X,
   Save,
-  Phone,
-  Briefcase,
   Upload,
   Download,
-  Building2,
   ArrowRightLeft,
   Info,
   Mail,
+  ChevronLeft,
+  ChevronRight,
+  ArrowDownAZ,
+  ArrowUpZA,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DataService } from '../../services/dataService';
 import { CsvService } from '../../services/csvService';
 import { CsvImportModal } from '../common/CsvImportModal';
-import { UserProfile, SchoolUnit, UserRole } from '../../types/database';
+import { UserProfile, UserRole } from '../../types/database';
 
 export const EmployeesManagement: React.FC = () => {
   const { currentUser } = useAuth();
@@ -46,6 +47,11 @@ export const EmployeesManagement: React.FC = () => {
   const [transferNotes, setTransferNotes] = useState('');
   const [transferSuccessMsg, setTransferSuccessMsg] = useState('');
 
+  const [nameSortOrder, setNameSortOrder] = useState<'asc' | 'desc'>('asc');
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
   // Form State
   const [fullName, setFullName] = useState('');
   const [employeeId, setEmployeeId] = useState('');
@@ -57,26 +63,72 @@ export const EmployeesManagement: React.FC = () => {
   const [contact, setContact] = useState('');
   const [dob, setDob] = useState('');
 
+  useEffect(() => {
+    const handleSynced = () => setReloadKey((k) => k + 1);
+    window.addEventListener('luks-supabase-synced', handleSynced);
+    return () => window.removeEventListener('luks-supabase-synced', handleSynced);
+  }, []);
+
   const units = DataService.getUnits();
   const employees = React.useMemo(() => {
     return DataService.getProfiles('karyawan')
       .concat(DataService.getProfiles('petugas_uks'))
       .concat(DataService.getProfiles('admin'))
-      .concat(DataService.getProfiles('pimpinan'));
+      .concat(DataService.getProfiles('pimpinan'))
+      .sort((a, b) =>
+        (a.full_name || '').trim().localeCompare((b.full_name || '').trim(), 'id', {
+          sensitivity: 'base',
+          numeric: true,
+        })
+      );
   }, [reloadKey]);
 
-  const filtered = employees.filter((e) => {
-    if (selectedUnitId && e.unit_id !== selectedUnitId) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase().trim();
-      return (
-        e.full_name.toLowerCase().includes(q) ||
-        e.employee_or_student_id.toLowerCase().includes(q) ||
-        (e.work_unit && e.work_unit.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
+  const filtered = React.useMemo(() => {
+    const list = employees.filter((e) => {
+      if (selectedUnitId && e.unit_id !== selectedUnitId) return false;
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase().trim();
+        return (
+          e.full_name.toLowerCase().includes(q) ||
+          e.employee_or_student_id.toLowerCase().includes(q) ||
+          (e.work_unit && e.work_unit.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      const cmp = (a.full_name || '')
+        .trim()
+        .localeCompare((b.full_name || '').trim(), 'id', {
+          sensitivity: 'base',
+          numeric: true,
+        });
+      return nameSortOrder === 'asc' ? cmp : -cmp;
+    });
+  }, [employees, selectedUnitId, searchQuery, nameSortOrder]);
+
+  const updateScrollIndicators = React.useCallback(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollIndicators();
+    window.addEventListener('resize', updateScrollIndicators);
+    return () => window.removeEventListener('resize', updateScrollIndicators);
+  }, [filtered.length, updateScrollIndicators]);
+
+  const handleScrollTable = (direction: 'left' | 'right') => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction === 'left' ? -280 : 280,
+      behavior: 'smooth',
+    });
+  };
 
   const handleOpenTransfer = (emp?: UserProfile) => {
     setTransferSuccessMsg('');
@@ -168,8 +220,10 @@ export const EmployeesManagement: React.FC = () => {
     e.preventDefault();
     if (!currentUser) return;
 
+    const now = new Date().toISOString();
     DataService.saveProfile(
       {
+        ...(editingEmployee || {}),
         id: editingEmployee ? editingEmployee.id : `user-emp-${Date.now()}`,
         email: email || `${employeeId.toLowerCase().replace(/[^a-z0-9]/g, '')}@lazuardi.sch.id`,
         employee_or_student_id: employeeId,
@@ -181,9 +235,9 @@ export const EmployeesManagement: React.FC = () => {
         gender,
         date_of_birth: dob || undefined,
         contact_information: contact,
-        is_active: true,
-        created_at: editingEmployee ? editingEmployee.created_at : new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        is_active: editingEmployee ? editingEmployee.is_active : true,
+        created_at: editingEmployee ? editingEmployee.created_at : now,
+        updated_at: now,
       },
       {
         id: currentUser.id,
@@ -298,7 +352,7 @@ export const EmployeesManagement: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full min-w-0">
       {/* Top Banner */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -392,38 +446,105 @@ export const EmployeesManagement: React.FC = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full min-w-0">
+        <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="font-bold text-slate-700">
+              Menampilkan {filtered.length} Guru & Karyawan
+            </span>
+            <button
+              type="button"
+              onClick={() => setNameSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 rounded-lg text-[11px] font-bold transition"
+              title="Ubah urutan abjad Nama Lengkap"
+            >
+              {nameSortOrder === 'asc' ? (
+                <ArrowDownAZ className="w-3.5 h-3.5 text-purple-700" />
+              ) : (
+                <ArrowUpZA className="w-3.5 h-3.5 text-purple-700" />
+              )}
+              <span>Urut Nama: {nameSortOrder === 'asc' ? 'A–Z' : 'Z–A'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-slate-500 hidden sm:inline">Geser tabel:</span>
+            <button
+              type="button"
+              onClick={() => handleScrollTable('left')}
+              disabled={!canScrollLeft}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold transition"
+              title="Geser tabel ke kiri"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Kiri</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleScrollTable('right')}
+              disabled={!canScrollRight}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold transition"
+              title="Geser tabel ke kanan"
+            >
+              <span>Kanan</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={tableScrollRef}
+          onScroll={updateScrollIndicators}
+          className="overflow-x-auto custom-scrollbar w-full"
+        >
+          <table className="w-full min-w-[980px] text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
               <tr>
-                <th className="py-3.5 px-4">NIY</th>
-                <th className="py-3.5 px-4">Nama Lengkap</th>
-                <th className="py-3.5 px-4">Tanggal Lahir</th>
-                <th className="py-3.5 px-4">Unit Kerja & Penugasan</th>
-                <th className="py-3.5 px-4">Hak Akses Role</th>
-                <th className="py-3.5 px-4">Kontak Telepon</th>
-                <th className="py-3.5 px-4 text-center">Aksi</th>
+                <th className="py-3.5 px-3 w-12 text-center">No</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">NIY</th>
+                <th className="py-3.5 px-4 min-w-[230px] whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => setNameSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                    className="inline-flex items-center gap-1.5 uppercase font-bold text-purple-900 hover:text-purple-700 transition"
+                    title="Urutkan berdasarkan Nama Lengkap secara abjad"
+                  >
+                    <span>Nama Lengkap</span>
+                    {nameSortOrder === 'asc' ? (
+                      <ArrowDownAZ className="w-3.5 h-3.5 text-purple-700" />
+                    ) : (
+                      <ArrowUpZA className="w-3.5 h-3.5 text-purple-700" />
+                    )}
+                  </button>
+                </th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Tanggal Lahir</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Unit Kerja & Penugasan</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Hak Akses Role</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Kontak Telepon</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
                     Tidak ditemukan data guru atau karyawan.
                   </td>
                 </tr>
               ) : (
-                filtered.map((emp) => (
+                filtered.map((emp, index) => (
                   <tr key={emp.id} className="hover:bg-slate-50 transition">
-                    <td className="py-3.5 px-4 font-mono font-bold text-purple-950">
+                    <td className="py-3.5 px-3 text-center font-mono text-slate-500 whitespace-nowrap">
+                      {index + 1}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono font-bold text-purple-950 whitespace-nowrap">
                       {emp.employee_or_student_id}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-bold text-slate-900">{emp.full_name}</div>
                       <div className="text-[10px] text-slate-400">{emp.email}</div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-700">
+                    <td className="py-3.5 px-4 font-mono text-slate-700 whitespace-nowrap">
                       {emp.date_of_birth
                         ? new Date(emp.date_of_birth).toLocaleDateString('id-ID', {
                             day: 'numeric',
@@ -432,16 +553,16 @@ export const EmployeesManagement: React.FC = () => {
                           })
                         : '-'}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-700">{emp.work_unit || '-'}</td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">{emp.work_unit || '-'}</td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-800">
                         {emp.role.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600">
+                    <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600 whitespace-nowrap">
                       {emp.contact_information || '-'}
                     </td>
-                    <td className="py-3.5 px-4 text-center">
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => handleOpenTransfer(emp)}

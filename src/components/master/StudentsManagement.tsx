@@ -3,7 +3,7 @@
  * Handles student registry, search by NIS and Name, Unit & Class filters, and modal to add/edit students.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   GraduationCap,
   Search,
@@ -19,6 +19,11 @@ import {
   TrendingUp,
   Info,
   Mail,
+  ChevronLeft,
+  ChevronRight,
+  ArrowDownAZ,
+  ArrowUpZA,
+  ArrowUpDown,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DataService } from '../../services/dataService';
@@ -39,6 +44,11 @@ export const StudentsManagement: React.FC = () => {
   const [studentsToDelete, setStudentsToDelete] = useState<UserProfile[]>([]);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [sortField, setSortField] = useState<'name' | 'unit_class'>('unit_class');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
 
   // Kenaikan / Pindah Kelas State
   const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
@@ -77,25 +87,101 @@ export const StudentsManagement: React.FC = () => {
 
   const students = React.useMemo(() => DataService.getProfiles('siswa'), [reloadKey]);
 
-  const filteredStudents = students.filter((s) => {
-    if (selectedUnitId && s.unit_id !== selectedUnitId) return false;
-    if (selectedClassId && s.class_id !== selectedClassId) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase().trim();
-      return (
-        s.full_name.toLowerCase().includes(q) ||
-        s.employee_or_student_id.toLowerCase().includes(q) ||
-        s.email.toLowerCase().includes(q)
-      );
+  const handleToggleSort = (field: 'name' | 'unit_class') => {
+    if (sortField === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortOrder('asc');
     }
-    return true;
-  });
+  };
 
-  const candidatePromoteStudents = students.filter((s) => {
-    if (promoteSourceUnitId && s.unit_id !== promoteSourceUnitId) return false;
-    if (promoteSourceClassId && s.class_id !== promoteSourceClassId) return false;
-    return true;
-  });
+  const filteredStudents = React.useMemo(() => {
+    const unitMap = new Map(units.map((u) => [u.id, u.unit_code || '']));
+    const classMap = new Map(allClasses.map((c) => [c.id, c.class_name || 'Umum']));
+
+    const getUnitClassLabel = (s: UserProfile) => {
+      const unitCode = unitMap.get(s.unit_id) || '';
+      const className = (s.class_id ? classMap.get(s.class_id) : '') || 'Umum';
+      return `${unitCode} - ${className}`.trim();
+    };
+
+    const filtered = students.filter((s) => {
+      if (selectedUnitId && s.unit_id !== selectedUnitId) return false;
+      if (selectedClassId && s.class_id !== selectedClassId) return false;
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase().trim();
+        return (
+          s.full_name.toLowerCase().includes(q) ||
+          s.employee_or_student_id.toLowerCase().includes(q) ||
+          s.email.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      const nameCmp = (a.full_name || '')
+        .trim()
+        .localeCompare((b.full_name || '').trim(), 'id', {
+          sensitivity: 'base',
+          numeric: true,
+        });
+      const unitClassCmp = getUnitClassLabel(a).localeCompare(getUnitClassLabel(b), 'id', {
+        sensitivity: 'base',
+        numeric: true,
+      });
+
+      if (sortField === 'unit_class') {
+        if (unitClassCmp !== 0) {
+          return sortOrder === 'asc' ? unitClassCmp : -unitClassCmp;
+        }
+        return nameCmp;
+      }
+
+      if (nameCmp !== 0) {
+        return sortOrder === 'asc' ? nameCmp : -nameCmp;
+      }
+      return unitClassCmp;
+    });
+  }, [students, units, allClasses, selectedUnitId, selectedClassId, searchQuery, sortField, sortOrder]);
+
+  const updateScrollIndicators = React.useCallback(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollIndicators();
+    window.addEventListener('resize', updateScrollIndicators);
+    return () => window.removeEventListener('resize', updateScrollIndicators);
+  }, [filteredStudents.length, updateScrollIndicators]);
+
+  const handleScrollTable = (direction: 'left' | 'right') => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction === 'left' ? -280 : 280,
+      behavior: 'smooth',
+    });
+  };
+
+  const candidatePromoteStudents = React.useMemo(() => {
+    return students
+      .filter((s) => {
+        if (promoteSourceUnitId && s.unit_id !== promoteSourceUnitId) return false;
+        if (promoteSourceClassId && s.class_id !== promoteSourceClassId) return false;
+        return true;
+      })
+      .sort((a, b) =>
+        (a.full_name || '').trim().localeCompare((b.full_name || '').trim(), 'id', {
+          sensitivity: 'base',
+          numeric: true,
+        })
+      );
+  }, [students, promoteSourceUnitId, promoteSourceClassId]);
 
   const handleOpenPromote = (singleStudent?: UserProfile) => {
     setPromoteSuccessMsg('');
@@ -433,7 +519,7 @@ export const StudentsManagement: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full min-w-0">
       {/* Top Banner */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -597,9 +683,93 @@ export const StudentsManagement: React.FC = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full min-w-0">
+        <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-slate-700 mr-1">
+              Menampilkan {filteredStudents.length} Siswa
+            </span>
+            <button
+              type="button"
+              onClick={() => handleToggleSort('unit_class')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-lg text-[11px] font-bold transition ${
+                sortField === 'unit_class'
+                  ? 'bg-blue-50 text-blue-800 border-blue-300'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+              }`}
+              title="Urutkan berdasarkan Unit & Kelas secara abjad (dan nama siswa A–Z di tiap kelas)"
+            >
+              {sortField === 'unit_class' ? (
+                sortOrder === 'asc' ? (
+                  <ArrowDownAZ className="w-3.5 h-3.5 text-blue-700" />
+                ) : (
+                  <ArrowUpZA className="w-3.5 h-3.5 text-blue-700" />
+                )
+              ) : (
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+              )}
+              <span>
+                Unit & Kelas:{' '}
+                {sortField === 'unit_class' ? (sortOrder === 'asc' ? 'A–Z' : 'Z–A') : 'A–Z'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleSort('name')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-lg text-[11px] font-bold transition ${
+                sortField === 'name'
+                  ? 'bg-blue-50 text-blue-800 border-blue-300'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+              }`}
+              title="Urutkan berdasarkan Nama Siswa secara abjad"
+            >
+              {sortField === 'name' ? (
+                sortOrder === 'asc' ? (
+                  <ArrowDownAZ className="w-3.5 h-3.5 text-blue-700" />
+                ) : (
+                  <ArrowUpZA className="w-3.5 h-3.5 text-blue-700" />
+                )
+              ) : (
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+              )}
+              <span>
+                Nama Siswa:{' '}
+                {sortField === 'name' ? (sortOrder === 'asc' ? 'A–Z' : 'Z–A') : 'A–Z'}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-slate-500 hidden sm:inline">Geser tabel:</span>
+            <button
+              type="button"
+              onClick={() => handleScrollTable('left')}
+              disabled={!canScrollLeft}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold transition"
+              title="Geser tabel ke kiri"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Kiri</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleScrollTable('right')}
+              disabled={!canScrollRight}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 border border-slate-300 rounded-lg text-[11px] font-bold transition"
+              title="Geser tabel ke kanan"
+            >
+              <span>Kanan</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={tableScrollRef}
+          onScroll={updateScrollIndicators}
+          className="overflow-x-auto custom-scrollbar w-full"
+        >
+          <table className="w-full min-w-[1060px] text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
               <tr>
                 <th className="py-3.5 pl-4 pr-2 w-10">
@@ -611,26 +781,67 @@ export const StudentsManagement: React.FC = () => {
                     className="rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer"
                   />
                 </th>
-                <th className="py-3.5 px-4">NIS</th>
-                <th className="py-3.5 px-4">Nama Siswa</th>
-                <th className="py-3.5 px-4">Unit & Kelas</th>
-                <th className="py-3.5 px-4">Tanggal Lahir</th>
-                <th className="py-3.5 px-4">Jenis Kelamin</th>
-                <th className="py-3.5 px-4">Kontak Darurat Ortu</th>
-                <th className="py-3.5 px-4 text-center sticky right-0 bg-slate-50 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
-                  Aksi
+                <th className="py-3.5 px-3 w-12 text-center">No</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">NIS</th>
+                <th className="py-3.5 px-4 min-w-[230px] whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSort('name')}
+                    className={`inline-flex items-center gap-1.5 uppercase font-bold transition ${
+                      sortField === 'name' ? 'text-blue-800' : 'text-slate-700 hover:text-blue-800'
+                    }`}
+                    title="Urutkan berdasarkan nama siswa secara abjad"
+                  >
+                    <span>Nama Siswa</span>
+                    {sortField === 'name' ? (
+                      sortOrder === 'asc' ? (
+                        <ArrowDownAZ className="w-3.5 h-3.5 text-blue-700" />
+                      ) : (
+                        <ArrowUpZA className="w-3.5 h-3.5 text-blue-700" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                  </button>
                 </th>
+                <th className="py-3.5 px-4 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSort('unit_class')}
+                    className={`inline-flex items-center gap-1.5 uppercase font-bold transition ${
+                      sortField === 'unit_class'
+                        ? 'text-blue-800'
+                        : 'text-slate-700 hover:text-blue-800'
+                    }`}
+                    title="Urutkan berdasarkan Unit & Kelas secara abjad"
+                  >
+                    <span>Unit & Kelas</span>
+                    {sortField === 'unit_class' ? (
+                      sortOrder === 'asc' ? (
+                        <ArrowDownAZ className="w-3.5 h-3.5 text-blue-700" />
+                      ) : (
+                        <ArrowUpZA className="w-3.5 h-3.5 text-blue-700" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                  </button>
+                </th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Tanggal Lahir</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Jenis Kelamin</th>
+                <th className="py-3.5 px-4 min-w-[190px] whitespace-nowrap">Kontak Darurat Ortu</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
               {filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-400">
                     Tidak ditemukan data siswa.
                   </td>
                 </tr>
               ) : (
-                filteredStudents.map((std) => {
+                filteredStudents.map((std, index) => {
                   const unit = units.find((u) => u.id === std.unit_id);
                   const cls = allClasses.find((c) => c.id === std.class_id);
                   const isRowSelected = selectedRowIds.includes(std.id);
@@ -650,10 +861,13 @@ export const StudentsManagement: React.FC = () => {
                           className="rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer"
                         />
                       </td>
+                      <td className="py-3.5 px-3 text-center font-mono text-slate-500 whitespace-nowrap">
+                        {index + 1}
+                      </td>
                       <td className="py-3.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap">
                         {std.employee_or_student_id}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="font-bold text-slate-900">{std.full_name}</div>
                         <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1 mt-0.5">
                           <Mail className="w-3 h-3 text-slate-400 shrink-0" />
@@ -675,16 +889,10 @@ export const StudentsManagement: React.FC = () => {
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         {std.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-600 font-mono text-[11px]">
+                      <td className="py-3.5 px-4 text-slate-600 font-mono text-[11px] whitespace-nowrap">
                         {std.emergency_contact ? `${std.emergency_contact} (${std.emergency_phone || '-'})` : '-'}
                       </td>
-                      <td
-                        className={`py-3.5 px-4 text-center sticky right-0 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] transition ${
-                          isRowSelected
-                            ? 'bg-blue-50/90 group-hover:bg-blue-50'
-                            : 'bg-white group-hover:bg-slate-50'
-                        }`}
-                      >
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
                           <button
                             type="button"
