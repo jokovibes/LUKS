@@ -129,6 +129,11 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
     }
 
     return true;
+  }).sort((a, b) => {
+    const timeA = new Date(a.examination_datetime).getTime() || 0;
+    const timeB = new Date(b.examination_datetime).getTime() || 0;
+    if (timeB !== timeA) return timeB - timeA;
+    return (new Date(b.created_at).getTime() || 0) - (new Date(a.created_at).getTime() || 0);
   });
 
   const classificationColorMap: Record<GlucoseClassification, { bg: string; text: string; label: string }> = {

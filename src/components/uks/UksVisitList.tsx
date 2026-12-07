@@ -147,6 +147,11 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
     }
 
     return true;
+  }).sort((a, b) => {
+    const timeA = new Date(a.visit_datetime).getTime() || 0;
+    const timeB = new Date(b.visit_datetime).getTime() || 0;
+    if (timeB !== timeA) return timeB - timeA;
+    return (new Date(b.created_at).getTime() || 0) - (new Date(a.created_at).getTime() || 0);
   });
 
   const activeCount = allVisits.filter((v) => v.visit_status === 'aktif').length;
