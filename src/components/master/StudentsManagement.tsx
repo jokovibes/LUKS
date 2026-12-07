@@ -3,7 +3,7 @@
  * Handles student registry, search by NIS and Name, Unit & Class filters, and modal to add/edit students.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   GraduationCap,
   Search,
@@ -14,16 +14,9 @@ import {
   CheckCircle2,
   X,
   Save,
-  Phone,
-  Calendar,
-  Building2,
   Upload,
   Download,
   TrendingUp,
-  ArrowRight,
-  CheckSquare,
-  Square,
-  Users,
   Info,
   Mail,
 } from 'lucide-react';
@@ -31,7 +24,7 @@ import { useAuth } from '../../context/AuthContext';
 import { DataService } from '../../services/dataService';
 import { CsvService } from '../../services/csvService';
 import { CsvImportModal } from '../common/CsvImportModal';
-import { UserProfile, SchoolUnit, SchoolClass } from '../../types/database';
+import { UserProfile } from '../../types/database';
 
 export const StudentsManagement: React.FC = () => {
   const { currentUser } = useAuth();
@@ -43,6 +36,9 @@ export const StudentsManagement: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<UserProfile | null>(null);
   const [studentToDelete, setStudentToDelete] = useState<UserProfile | null>(null);
+  const [studentsToDelete, setStudentsToDelete] = useState<UserProfile[]>([]);
+  const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
+  const [feedbackMessage, setFeedbackMessage] = useState('');
 
   // Kenaikan / Pindah Kelas State
   const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
@@ -66,8 +62,16 @@ export const StudentsManagement: React.FC = () => {
   const [emergencyContact, setEmergencyContact] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
 
+  useEffect(() => {
+    const handleSynced = () => setReloadKey((k) => k + 1);
+    window.addEventListener('luks-supabase-synced', handleSynced);
+    return () => window.removeEventListener('luks-supabase-synced', handleSynced);
+  }, []);
+
   const units = DataService.getUnits();
-  const classes = DataService.getClasses(unitId || selectedUnitId);
+  const allClasses = DataService.getClasses();
+  const filterClasses = DataService.getClasses(selectedUnitId);
+  const formClasses = DataService.getClasses(unitId);
   const promoteSourceClasses = DataService.getClasses(promoteSourceUnitId);
   const promoteTargetClasses = DataService.getClasses(promoteTargetUnitId);
 
@@ -218,12 +222,46 @@ export const StudentsManagement: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const visibleStudentIds = filteredStudents.map((s) => s.id);
+  const selectedVisibleCount = selectedRowIds.filter((id) => visibleStudentIds.includes(id)).length;
+  const allVisibleSelected = filteredStudents.length > 0 && selectedVisibleCount === filteredStudents.length;
+
+  const handleToggleRowSelect = (id: string) => {
+    setSelectedRowIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedRowIds((prev) => prev.filter((id) => !visibleStudentIds.includes(id)));
+    } else {
+      setSelectedRowIds((prev) => Array.from(new Set([...prev, ...visibleStudentIds])));
+    }
+  };
+
+  const handleEditSelected = () => {
+    const activeIds = selectedRowIds.filter((id) => students.some((s) => s.id === id));
+    if (activeIds.length !== 1) return;
+    const target = students.find((s) => s.id === activeIds[0]);
+    if (target) handleOpenEdit(target);
+  };
+
+  const handleOpenBulkDelete = () => {
+    const targets = students.filter((s) => selectedRowIds.includes(s.id));
+    if (targets.length === 0) return;
+    setStudentToDelete(null);
+    setStudentsToDelete(targets);
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
 
+    const now = new Date().toISOString();
     DataService.saveProfile(
       {
+        ...(editingStudent || {}),
         id: editingStudent ? editingStudent.id : `user-std-${Date.now()}`,
         email: email || `${studentId.toLowerCase().replace(/[^a-z0-9]/g, '')}@siswa.lazuardi.sch.id`,
         employee_or_student_id: studentId,
@@ -237,9 +275,9 @@ export const StudentsManagement: React.FC = () => {
         contact_information: contact,
         emergency_contact: emergencyContact,
         emergency_phone: emergencyPhone,
-        is_active: true,
-        created_at: editingStudent ? editingStudent.created_at : new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        is_active: editingStudent ? editingStudent.is_active : true,
+        created_at: editingStudent ? editingStudent.created_at : now,
+        updated_at: now,
       },
       {
         id: currentUser.id,
@@ -248,19 +286,46 @@ export const StudentsManagement: React.FC = () => {
       }
     );
 
+    setFeedbackMessage(
+      editingStudent
+        ? `Data siswa "${fullName}" berhasil diperbarui.`
+        : `Siswa baru "${fullName}" berhasil ditambahkan.`
+    );
     setIsModalOpen(false);
     setReloadKey((k) => k + 1);
   };
 
   const handleConfirmDelete = () => {
-    if (!studentToDelete || !currentUser) return;
-    DataService.deleteProfile(studentToDelete.id, {
+    if (!currentUser) return;
+    const actor = {
       id: currentUser.id,
       name: currentUser.full_name,
       role: currentUser.role,
-    });
-    setStudentToDelete(null);
-    setReloadKey((k) => k + 1);
+    };
+
+    if (studentToDelete) {
+      DataService.deleteProfile(studentToDelete.id, actor);
+      setSelectedRowIds((prev) => prev.filter((id) => id !== studentToDelete.id));
+      setFeedbackMessage(`Data siswa "${studentToDelete.full_name}" berhasil dihapus.`);
+      setStudentToDelete(null);
+      setReloadKey((k) => k + 1);
+      return;
+    }
+
+    if (studentsToDelete.length > 0) {
+      let deletedCount = 0;
+      const deletedIds = new Set<string>();
+      studentsToDelete.forEach((std) => {
+        if (DataService.deleteProfile(std.id, actor)) {
+          deletedCount++;
+          deletedIds.add(std.id);
+        }
+      });
+      setSelectedRowIds((prev) => prev.filter((id) => !deletedIds.has(id)));
+      setFeedbackMessage(`${deletedCount} data siswa berhasil dihapus.`);
+      setStudentsToDelete([]);
+      setReloadKey((k) => k + 1);
+    }
   };
 
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
@@ -454,14 +519,65 @@ export const StudentsManagement: React.FC = () => {
             disabled={!selectedUnitId}
           >
             <option value="">Semua Kelas</option>
-            {classes.map((c) => (
+            {filterClasses.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.class_name}
               </option>
             ))}
           </select>
         </div>
+
+        {selectedRowIds.length > 0 && (
+          <div className="flex items-center gap-2 ml-auto">
+            <span className="text-xs font-bold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
+              {selectedRowIds.length} terpilih
+            </span>
+            {selectedRowIds.length === 1 && (
+              <button
+                type="button"
+                onClick={handleEditSelected}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-700 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition shadow-xs"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                Edit Siswa
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenBulkDelete}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition shadow-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Hapus ({selectedRowIds.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedRowIds([])}
+              className="px-2.5 py-2 text-xs font-semibold text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition"
+            >
+              Batal
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Feedback Banner */}
+      {feedbackMessage && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 px-4 text-xs flex items-center justify-between gap-3 text-emerald-900">
+          <div className="flex items-center gap-2 font-bold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{feedbackMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedbackMessage('')}
+            className="p-1 text-emerald-700 hover:text-emerald-900 rounded-lg"
+            title="Tutup pesan"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Notice Banner Kenaikan Kelas */}
       <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-3.5 px-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-indigo-950">
@@ -486,29 +602,55 @@ export const StudentsManagement: React.FC = () => {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
               <tr>
+                <th className="py-3.5 pl-4 pr-2 w-10">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={handleToggleSelectAllVisible}
+                    aria-label="Pilih semua siswa"
+                    className="rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer"
+                  />
+                </th>
                 <th className="py-3.5 px-4">NIS</th>
                 <th className="py-3.5 px-4">Nama Siswa</th>
                 <th className="py-3.5 px-4">Unit & Kelas</th>
                 <th className="py-3.5 px-4">Tanggal Lahir</th>
                 <th className="py-3.5 px-4">Jenis Kelamin</th>
                 <th className="py-3.5 px-4">Kontak Darurat Ortu</th>
-                <th className="py-3.5 px-4 text-center">Aksi</th>
+                <th className="py-3.5 px-4 text-center sticky right-0 bg-slate-50 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
+                  Aksi
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
               {filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
                     Tidak ditemukan data siswa.
                   </td>
                 </tr>
               ) : (
                 filteredStudents.map((std) => {
                   const unit = units.find((u) => u.id === std.unit_id);
-                  const cls = classes.find((c) => c.id === std.class_id);
+                  const cls = allClasses.find((c) => c.id === std.class_id);
+                  const isRowSelected = selectedRowIds.includes(std.id);
                   return (
-                    <tr key={std.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3.5 px-4 font-mono font-bold text-blue-900">
+                    <tr
+                      key={std.id}
+                      className={`group transition ${
+                        isRowSelected ? 'bg-blue-50/50 hover:bg-blue-50' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="py-3.5 pl-4 pr-2 w-10">
+                        <input
+                          type="checkbox"
+                          checked={isRowSelected}
+                          onChange={() => handleToggleRowSelect(std.id)}
+                          aria-label={`Pilih ${std.full_name}`}
+                          className="rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap">
                         {std.employee_or_student_id}
                       </td>
                       <td className="py-3.5 px-4">
@@ -518,10 +660,10 @@ export const StudentsManagement: React.FC = () => {
                           <span>{std.email}</span>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-700">
+                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
                         {unit?.unit_code} - {cls?.class_name || 'Umum'}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-slate-700">
+                      <td className="py-3.5 px-4 font-mono text-slate-700 whitespace-nowrap">
                         {std.date_of_birth
                           ? new Date(std.date_of_birth).toLocaleDateString('id-ID', {
                               day: 'numeric',
@@ -530,34 +672,48 @@ export const StudentsManagement: React.FC = () => {
                             })
                           : '-'}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         {std.gender === 'L' ? 'Laki-laki' : 'Perempuan'}
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 font-mono text-[11px]">
                         {std.emergency_contact ? `${std.emergency_contact} (${std.emergency_phone || '-'})` : '-'}
                       </td>
-                      <td className="py-3.5 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1">
+                      <td
+                        className={`py-3.5 px-4 text-center sticky right-0 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] transition ${
+                          isRowSelected
+                            ? 'bg-blue-50/90 group-hover:bg-blue-50'
+                            : 'bg-white group-hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
                           <button
-                            onClick={() => handleOpenPromote(std)}
-                            className="p-1.5 hover:bg-indigo-50 text-indigo-700 rounded-lg transition"
-                            title="Naik / Pindah Kelas Siswa Ini"
-                          >
-                            <TrendingUp className="w-4 h-4" />
-                          </button>
-                          <button
+                            type="button"
                             onClick={() => handleOpenEdit(std)}
-                            className="p-1.5 hover:bg-blue-50 text-blue-700 rounded-lg transition"
-                            title="Ubah Data Siswa"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-bold transition"
+                            title="Edit Data Siswa"
                           >
-                            <Edit2 className="w-4 h-4" />
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
                           </button>
                           <button
-                            onClick={() => setStudentToDelete(std)}
-                            className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition"
+                            type="button"
+                            onClick={() => {
+                              setStudentsToDelete([]);
+                              setStudentToDelete(std);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition"
                             title="Hapus Data Siswa"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPromote(std)}
+                            className="p-1.5 hover:bg-indigo-50 text-indigo-700 border border-indigo-200/70 rounded-lg transition"
+                            title="Naik / Pindah Kelas Siswa Ini"
+                          >
+                            <TrendingUp className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -677,7 +833,10 @@ export const StudentsManagement: React.FC = () => {
                   <label className="font-bold text-slate-700 block mb-1">Unit Sekolah</label>
                   <select
                     value={unitId}
-                    onChange={(e) => setUnitId(e.target.value)}
+                    onChange={(e) => {
+                      setUnitId(e.target.value);
+                      setClassId('');
+                    }}
                     className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-white"
                   >
                     {units.map((u) => (
@@ -695,7 +854,7 @@ export const StudentsManagement: React.FC = () => {
                     className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-white"
                   >
                     <option value="">Pilih Kelas</option>
-                    {classes.map((c) => (
+                    {formClasses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.class_name}
                       </option>
@@ -749,7 +908,7 @@ export const StudentsManagement: React.FC = () => {
       )}
 
       {/* Modal Konfirmasi Hapus Siswa */}
-      {studentToDelete && (
+      {(studentToDelete || studentsToDelete.length > 0) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
           <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-rose-200 overflow-hidden flex flex-col p-6 space-y-4 text-xs">
             <div className="flex items-center gap-3 text-rose-600">
@@ -757,17 +916,39 @@ export const StudentsManagement: React.FC = () => {
                 <AlertTriangle className="w-5 h-5 text-rose-600" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-slate-900">Konfirmasi Hapus Data Siswa</h3>
+                <h3 className="font-bold text-sm text-slate-900">
+                  {studentToDelete
+                    ? 'Konfirmasi Hapus Data Siswa'
+                    : `Konfirmasi Hapus ${studentsToDelete.length} Data Siswa`}
+                </h3>
                 <p className="text-[11px] text-slate-500">Master Data Siswa</p>
               </div>
             </div>
 
             <div className="bg-rose-50/60 p-3.5 rounded-xl border border-rose-200 text-slate-700 space-y-1.5">
-              <p>Apakah Anda yakin ingin menghapus data siswa berikut?</p>
-              <div className="font-bold text-slate-900">{studentToDelete.full_name}</div>
-              <div className="text-[11px] font-mono text-slate-600">
-                NIS: {studentToDelete.employee_or_student_id} • Email: {studentToDelete.email}
-              </div>
+              {studentToDelete ? (
+                <>
+                  <p>Apakah Anda yakin ingin menghapus data siswa berikut?</p>
+                  <div className="font-bold text-slate-900">{studentToDelete.full_name}</div>
+                  <div className="text-[11px] font-mono text-slate-600">
+                    NIS: {studentToDelete.employee_or_student_id} • Email: {studentToDelete.email}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Apakah Anda yakin ingin menghapus <strong>{studentsToDelete.length} data siswa</strong> berikut?
+                  </p>
+                  <div className="max-h-32 overflow-y-auto space-y-1 pt-1">
+                    {studentsToDelete.map((std) => (
+                      <div key={std.id} className="text-[11px] text-slate-800 font-semibold">
+                        • {std.full_name}{' '}
+                        <span className="font-mono text-slate-500">({std.employee_or_student_id})</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
               <p className="text-[10px] text-rose-700 font-semibold pt-1">
                 Data profil ini akan dihapus dari sistem. Tindakan ini dicatat dalam jejak audit administrator.
               </p>
@@ -776,7 +957,10 @@ export const StudentsManagement: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setStudentToDelete(null)}
+                onClick={() => {
+                  setStudentToDelete(null);
+                  setStudentsToDelete([]);
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition"
               >
                 Batal
@@ -787,7 +971,7 @@ export const StudentsManagement: React.FC = () => {
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs transition flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
-                Ya, Hapus Siswa
+                {studentToDelete ? 'Ya, Hapus Siswa' : `Ya, Hapus ${studentsToDelete.length} Siswa`}
               </button>
             </div>
           </div>
@@ -910,7 +1094,7 @@ export const StudentsManagement: React.FC = () => {
                   ) : (
                     candidatePromoteStudents.map((std) => {
                       const isSelected = selectedStudentIds.includes(std.id);
-                      const stdCls = classes.find((c) => c.id === std.class_id);
+                      const stdCls = allClasses.find((c) => c.id === std.class_id);
                       return (
                         <div
                           key={std.id}
