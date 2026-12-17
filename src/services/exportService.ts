@@ -139,6 +139,9 @@ export class ExportService {
         'Lokasi Sebelumnya': v.previous_location || '-',
         'Penyebab Kunjungan': reasonLabelMap[v.visit_reason] || v.visit_reason,
         'Keluhan Utama': v.main_complaint,
+        'Pemeriksaan Fisik': asm
+          ? [asm.physical_exam, asm.physical_exam_other].filter(Boolean).join(' • ') || '-'
+          : '-',
         'Kronologi Insiden': v.incident_chronology || '-',
         'Pengantar': v.accompanying_person || '-',
         'Suhu (°C)': asm?.temperature ?? '-',
@@ -159,6 +162,7 @@ export class ExportService {
     const colWidths = [
       { wch: 5 }, { wch: 22 }, { wch: 20 }, { wch: 12 }, { wch: 16 },
       { wch: 26 }, { wch: 24 }, { wch: 20 }, { wch: 18 }, { wch: 30 },
+      { wch: 28 },
       { wch: 30 }, { wch: 20 }, { wch: 10 }, { wch: 14 }, { wch: 10 },
       { wch: 10 }, { wch: 30 }, { wch: 24 }, { wch: 14 }, { wch: 22 },
       { wch: 16 }, { wch: 24 }, { wch: 24 }

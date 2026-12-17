@@ -375,7 +375,11 @@ export class PdfService {
         minute: '2-digit',
       });
 
-      const vitalsText = asm
+      const physicalText = asm
+        ? [asm.physical_exam, asm.physical_exam_other].filter(Boolean).join(' • ')
+        : '';
+
+      const vitalsOnly = asm
         ? [
             asm.temperature ? `${asm.temperature}°C` : null,
             asm.systolic_pressure && asm.diastolic_pressure
@@ -384,8 +388,10 @@ export class PdfService {
             asm.pulse_rate ? `${asm.pulse_rate}bpm` : null,
           ]
             .filter(Boolean)
-            .join(' • ') || '-'
-        : '-';
+            .join(' • ')
+        : '';
+
+      const vitalsText = [physicalText, vitalsOnly].filter(Boolean).join('\n') || '-';
 
       const treatmentText = asm?.treatment || '-';
       const outcomeText = v.outcome ? outcomeLabels[v.outcome] || v.outcome.replace(/_/g, ' ') : 'Dalam Proses';
@@ -414,7 +420,7 @@ export class PdfService {
           'Nama Pasien',
           'Unit',
           'Keluhan Utama',
-          'Tanda Vital',
+          'Fisik & Tanda Vital',
           'Tindakan / Obat',
           'Hasil Akhir',
           'Petugas',
@@ -441,8 +447,8 @@ export class PdfService {
         2: { halign: 'center', cellWidth: 16 },
         3: { cellWidth: 30, fontStyle: 'bold' },
         4: { halign: 'center', cellWidth: 15 },
-        5: { cellWidth: 30 },
-        6: { halign: 'center', cellWidth: 22 },
+        5: { cellWidth: 28 },
+        6: { halign: 'left', cellWidth: 24 },
         7: { cellWidth: 25 },
         8: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
         9: { cellWidth: 18 },

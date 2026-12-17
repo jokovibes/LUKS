@@ -60,7 +60,10 @@ export const UksVisitForm: React.FC<UksVisitFormProps> = ({
   const [incidentChronology, setIncidentChronology] = useState('');
   const [accompanyingPerson, setAccompanyingPerson] = useState('');
 
-  // Initial Assessment / Vital signs (Optional - do not autofill)
+  // Initial Assessment / Physical Exam & Vital signs (Optional - do not autofill)
+  const PHYSICAL_EXAM_OPTIONS = ['Luka Lecet', 'Memar', 'Bengkak', 'Benjol'] as const;
+  const [physicalExamFindings, setPhysicalExamFindings] = useState<string[]>([]);
+  const [physicalExamOther, setPhysicalExamOther] = useState('');
   const [temperature, setTemperature] = useState('');
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
@@ -192,6 +195,8 @@ export const UksVisitForm: React.FC<UksVisitFormProps> = ({
         },
         // Assessment
         {
+          physical_exam: physicalExamFindings.length > 0 ? physicalExamFindings.join(', ') : undefined,
+          physical_exam_other: physicalExamOther.trim() || undefined,
           temperature: temperature ? parseFloat(temperature) : undefined,
           systolic_pressure: systolic ? parseInt(systolic, 10) : undefined,
           diastolic_pressure: diastolic ? parseInt(diastolic, 10) : undefined,
@@ -226,6 +231,8 @@ export const UksVisitForm: React.FC<UksVisitFormProps> = ({
       setIncidentChronology('');
       setAccompanyingPerson('');
       setPreviousLocation('');
+      setPhysicalExamFindings([]);
+      setPhysicalExamOther('');
       setTemperature('');
       setSystolic('');
       setDiastolic('');
@@ -561,14 +568,67 @@ export const UksVisitForm: React.FC<UksVisitFormProps> = ({
             )}
           </div>
 
-          {/* PEMERIKSAAN AWAL & TANDA VITAL */}
+          {/* PEMERIKSAAN FISIK, TANDA VITAL & PENANGANAN */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                 <Stethoscope className="w-4 h-4 text-blue-700" />
-                3. Pemeriksaan Tanda Vital (Opsional Sesuai Pemeriksaan)
+                3. Pemeriksaan Fisik & Tanda Vital (Opsional Sesuai Pemeriksaan)
               </h3>
               <span className="text-[10px] text-slate-400">Kosongkan jika tidak diperiksa</span>
+            </div>
+
+            {/* Pemeriksaan Fisik */}
+            <div className="p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-800">
+                  Pemeriksaan Fisik:
+                </label>
+                <span className="text-[10px] text-slate-500">Pilih satu atau lebih temuan fisik</span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {PHYSICAL_EXAM_OPTIONS.map((item) => {
+                  const isChecked = physicalExamFindings.includes(item);
+                  return (
+                    <label
+                      key={item}
+                      className={`flex items-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
+                        isChecked
+                          ? 'border-blue-700 bg-blue-50 text-blue-900 ring-2 ring-blue-700/15'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() =>
+                          setPhysicalExamFindings((prev) =>
+                            prev.includes(item)
+                              ? prev.filter((x) => x !== item)
+                              : [...prev, item]
+                          )
+                        }
+                        className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                      />
+                      <span>{item}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                  Keluhan / Temuan Fisik Lainnya (Isi Manual):
+                </label>
+                <input
+                  type="text"
+                  value={physicalExamOther}
+                  onChange={(e) => setPhysicalExamOther(e.target.value)}
+                  placeholder="Contoh: Luka robek 1 cm di dahi, mimisan, ruam kulit, nyeri tekan di lutut..."
+                  className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

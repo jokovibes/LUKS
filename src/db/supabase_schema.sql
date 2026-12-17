@@ -170,11 +170,13 @@ CREATE TABLE IF NOT EXISTS public.uks_visits (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta')
 );
 
--- 7. UKS ASSESSMENTS (Pemeriksaan Tanda Vital & Penanganan Kunjungan UKS)
+-- 7. UKS ASSESSMENTS (Pemeriksaan Fisik, Tanda Vital & Penanganan Kunjungan UKS)
 CREATE TABLE IF NOT EXISTS public.uks_assessments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     visit_id UUID NOT NULL REFERENCES public.uks_visits(id) ON DELETE CASCADE,
     assessment_datetime TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta'),
+    physical_exam TEXT,
+    physical_exam_other TEXT,
     temperature NUMERIC(4,1), -- in Celcius
     systolic_pressure INTEGER,
     diastolic_pressure INTEGER,
@@ -191,6 +193,9 @@ CREATE TABLE IF NOT EXISTS public.uks_assessments (
     examiner_name VARCHAR(150) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta')
 );
+
+ALTER TABLE public.uks_assessments ADD COLUMN IF NOT EXISTS physical_exam TEXT;
+ALTER TABLE public.uks_assessments ADD COLUMN IF NOT EXISTS physical_exam_other TEXT;
 
 -- 8. UKS FOLLOW UPS (Tindak Lanjut Kunjungan UKS)
 CREATE TABLE IF NOT EXISTS public.uks_follow_ups (

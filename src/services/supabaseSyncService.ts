@@ -323,6 +323,8 @@ class SupabaseSyncServiceClass {
         id: ensureUuid(a.id),
         visit_id: ensureUuid(a.visit_id),
         assessment_datetime: a.assessment_datetime,
+        physical_exam: a.physical_exam || null,
+        physical_exam_other: a.physical_exam_other || null,
         temperature: a.temperature || null,
         systolic_pressure: a.systolic_pressure || null,
         diastolic_pressure: a.diastolic_pressure || null,
@@ -498,6 +500,25 @@ class SupabaseSyncServiceClass {
           return {
             success: true,
             error: 'Kolom password belum ada di tabel Supabase profiles. Jalankan skrip SQL migrasi di SQL Editor.',
+          };
+        }
+        error = retryResult.error;
+      }
+      if (
+        error &&
+        tableName === 'uks_assessments' &&
+        (error.code === 'PGRST204' || error.message?.includes('physical_exam')) &&
+        (sanitized.physical_exam !== undefined || sanitized.physical_exam_other !== undefined)
+      ) {
+        const withoutPhysicalExam = { ...sanitized };
+        delete withoutPhysicalExam.physical_exam;
+        delete withoutPhysicalExam.physical_exam_other;
+        const retryResult = await supabase.from(tableName).upsert(withoutPhysicalExam, { onConflict });
+        if (!retryResult.error) {
+          this.syncStatus.isConnected = true;
+          return {
+            success: true,
+            error: 'Kolom pemeriksaan fisik belum ada di tabel Supabase uks_assessments. Jalankan skrip SQL migrasi di SQL Editor.',
           };
         }
         error = retryResult.error;

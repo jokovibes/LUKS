@@ -157,6 +157,8 @@ export interface UksAssessment {
   id: string;
   visit_id: string;
   assessment_datetime: string;
+  physical_exam?: string;
+  physical_exam_other?: string;
   temperature?: number; // Celcius
   systolic_pressure?: number; // mmHg
   diastolic_pressure?: number; // mmHg

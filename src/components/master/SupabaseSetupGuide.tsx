@@ -196,11 +196,13 @@ CREATE TABLE IF NOT EXISTS public.uks_visits (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta')
 );
 
--- 9. UKS ASSESSMENTS (Pengukuran Tanda Vital & Penanganan Medis)
+-- 9. UKS ASSESSMENTS (Pemeriksaan Fisik, Tanda Vital & Penanganan Medis)
 CREATE TABLE IF NOT EXISTS public.uks_assessments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     visit_id UUID NOT NULL REFERENCES public.uks_visits(id) ON DELETE CASCADE,
     assessment_datetime TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta'),
+    physical_exam TEXT,
+    physical_exam_other TEXT,
     temperature NUMERIC(4,1),
     systolic_pressure INTEGER,
     diastolic_pressure INTEGER,
@@ -217,6 +219,9 @@ CREATE TABLE IF NOT EXISTS public.uks_assessments (
     examiner_name VARCHAR(150) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta')
 );
+
+ALTER TABLE public.uks_assessments ADD COLUMN IF NOT EXISTS physical_exam TEXT;
+ALTER TABLE public.uks_assessments ADD COLUMN IF NOT EXISTS physical_exam_other TEXT;
 
 -- 10. UKS FOLLOW UPS (Tindak Lanjut & Rujukan Kunjungan)
 CREATE TABLE IF NOT EXISTS public.uks_follow_ups (
@@ -345,6 +350,14 @@ INSERT INTO public.system_settings (id, setting_key, setting_value, setting_desc
 ON CONFLICT (setting_key) DO NOTHING;
 `;
 
+export const PHYSICAL_EXAM_MIGRATION_SQL = `-- Migrasi Penambahan Kolom Pemeriksaan Fisik pada Tabel uks_assessments
+ALTER TABLE public.uks_assessments
+    ADD COLUMN IF NOT EXISTS physical_exam TEXT,
+    ADD COLUMN IF NOT EXISTS physical_exam_other TEXT;
+
+COMMENT ON COLUMN public.uks_assessments.physical_exam IS 'Temuan pemeriksaan fisik (Luka Lecet, Memar, Bengkak, Benjol)';
+COMMENT ON COLUMN public.uks_assessments.physical_exam_other IS 'Keluhan atau temuan pemeriksaan fisik lainnya (isian manual)';`;
+
 export const SupabaseSetupGuide: React.FC = () => {
   const [connectionStatus, setConnectionStatus] = useState<{
     isConfigured: boolean;
@@ -361,6 +374,7 @@ export const SupabaseSetupGuide: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedMigration, setCopiedMigration] = useState(false);
 
   const checkStatus = async () => {
     setIsTesting(true);
@@ -392,6 +406,12 @@ export const SupabaseSetupGuide: React.FC = () => {
     navigator.clipboard.writeText(COMPLETE_LUKS_SQL);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
+  };
+
+  const copyMigrationSql = () => {
+    navigator.clipboard.writeText(PHYSICAL_EXAM_MIGRATION_SQL);
+    setCopiedMigration(true);
+    setTimeout(() => setCopiedMigration(false), 2500);
   };
 
   const downloadSqlFile = () => {
@@ -598,12 +618,38 @@ export const SupabaseSetupGuide: React.FC = () => {
           </div>
         </div>
 
+        {/* Quick Migration SQL Box for Pemeriksaan Fisik */}
+        <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h4 className="font-bold text-xs text-blue-950 flex items-center gap-1.5">
+                <Code2 className="w-4 h-4 text-blue-700" />
+                Skrip SQL Editor: Tambah Kolom Pemeriksaan Fisik (Jika Tabel Sudah Ada)
+              </h4>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Jalankan skrip singkat ini di Supabase SQL Editor agar kolom <code className="font-mono text-blue-800">physical_exam</code> dan <code className="font-mono text-blue-800">physical_exam_other</code> tersimpan di tabel <code className="font-mono text-blue-800">uks_assessments</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={copyMigrationSql}
+              className="px-3.5 py-2 bg-blue-800 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs shrink-0 self-start sm:self-auto"
+            >
+              {copiedMigration ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedMigration ? 'SQL Migrasi Tersalin!' : 'Salin SQL Migrasi'}
+            </button>
+          </div>
+          <pre className="p-3.5 bg-slate-950 text-emerald-300 font-mono text-[11px] rounded-xl overflow-x-auto custom-scrollbar border border-slate-800 leading-relaxed">
+            {PHYSICAL_EXAM_MIGRATION_SQL}
+          </pre>
+        </div>
+
         {/* SQL Preview Box */}
         <div className="mt-4">
           <div className="flex items-center justify-between text-slate-600 text-[11px] mb-1 font-bold">
             <span className="flex items-center gap-1.5">
               <Code2 className="w-3.5 h-3.5 text-blue-700" />
-              Pratinjau Skrip SQL (supabase_schema.sql):
+              Pratinjau Skrip SQL Lengkap (supabase_schema.sql):
             </span>
             <span className="text-slate-400">13 Tabel • RLS Aktif • Data Awal Termasuk</span>
           </div>

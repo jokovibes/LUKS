@@ -688,6 +688,8 @@ export class DataService {
           id: `asm-${Date.now()}`,
           visit_id: savedVisit.id,
           assessment_datetime: new Date().toISOString(),
+          physical_exam: assessmentData.physical_exam,
+          physical_exam_other: assessmentData.physical_exam_other,
           temperature: assessmentData.temperature,
           systolic_pressure: assessmentData.systolic_pressure,
           diastolic_pressure: assessmentData.diastolic_pressure,

@@ -80,6 +80,9 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
   const [editInitialCondition, setEditInitialCondition] = useState('');
   const [editOutcome, setEditOutcome] = useState<VisitOutcome>('beristirahat_di_uks');
   const [editStatus, setEditStatus] = useState<'aktif' | 'selesai' | 'dibatalkan'>('aktif');
+  const PHYSICAL_EXAM_OPTIONS = ['Luka Lecet', 'Memar', 'Bengkak', 'Benjol'] as const;
+  const [editPhysicalFindings, setEditPhysicalFindings] = useState<string[]>([]);
+  const [editPhysicalOther, setEditPhysicalOther] = useState('');
   const [editTemperature, setEditTemperature] = useState<number | undefined>();
   const [editSystolic, setEditSystolic] = useState<number | undefined>();
   const [editDiastolic, setEditDiastolic] = useState<number | undefined>();
@@ -221,6 +224,15 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
 
     const asm = assessmentsMap.get(visit.id);
     if (asm) {
+      setEditPhysicalFindings(
+        asm.physical_exam
+          ? asm.physical_exam
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : []
+      );
+      setEditPhysicalOther(asm.physical_exam_other || '');
       setEditTemperature(asm.temperature);
       setEditSystolic(asm.systolic_pressure);
       setEditDiastolic(asm.diastolic_pressure);
@@ -230,6 +242,8 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
       setEditMedication(asm.medication_or_equipment || '');
       setEditAsmNotes(asm.notes || '');
     } else {
+      setEditPhysicalFindings([]);
+      setEditPhysicalOther('');
       setEditTemperature(undefined);
       setEditSystolic(undefined);
       setEditDiastolic(undefined);
@@ -259,6 +273,8 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
         visit_status: editStatus,
       },
       {
+        physical_exam: editPhysicalFindings.length > 0 ? editPhysicalFindings.join(', ') : undefined,
+        physical_exam_other: editPhysicalOther.trim() || undefined,
         temperature: editTemperature ? Number(editTemperature) : undefined,
         systolic_pressure: editSystolic ? Number(editSystolic) : undefined,
         diastolic_pressure: editDiastolic ? Number(editDiastolic) : undefined,
@@ -693,12 +709,19 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
                       </td>
                       <td className="py-3.5 px-4 text-slate-700">
                         {asm ? (
-                          <div className="space-y-0.5 font-mono text-[11px]">
-                            {asm.temperature && <div>Suhu: {asm.temperature}°C</div>}
-                            {asm.systolic_pressure && (
-                              <div>TD: {asm.systolic_pressure}/{asm.diastolic_pressure}</div>
+                          <div className="space-y-1 text-[11px]">
+                            {(asm.physical_exam || asm.physical_exam_other) && (
+                              <div className="text-rose-800 font-semibold leading-snug">
+                                {[asm.physical_exam, asm.physical_exam_other].filter(Boolean).join(' • ')}
+                              </div>
                             )}
-                            {asm.oxygen_saturation && <div>SpO2: {asm.oxygen_saturation}%</div>}
+                            <div className="space-y-0.5 font-mono">
+                              {asm.temperature && <div>Suhu: {asm.temperature}°C</div>}
+                              {asm.systolic_pressure && (
+                                <div>TD: {asm.systolic_pressure}/{asm.diastolic_pressure}</div>
+                              )}
+                              {asm.oxygen_saturation && <div>SpO2: {asm.oxygen_saturation}%</div>}
+                            </div>
                           </div>
                         ) : (
                           <span className="text-slate-400 text-[11px]">-</span>
@@ -849,8 +872,30 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                     <div className="font-bold text-slate-900 flex items-center gap-2">
                       <Stethoscope className="w-4 h-4 text-blue-700" />
-                      Hasil Pemeriksaan Tanda Vital & Penanganan
+                      Hasil Pemeriksaan Fisik, Tanda Vital & Penanganan
                     </div>
+                    {(asm.physical_exam || asm.physical_exam_other) && (
+                      <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-1">
+                        <div className="text-[10px] font-bold text-slate-500 uppercase">Pemeriksaan Fisik</div>
+                        {asm.physical_exam && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {asm.physical_exam.split(',').map((item) => (
+                              <span
+                                key={item.trim()}
+                                className="px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded-md text-[11px] font-bold"
+                              >
+                                {item.trim()}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {asm.physical_exam_other && (
+                          <div className="text-slate-700 text-[11px]">
+                            <span className="font-semibold">Keluhan Lainnya:</span> {asm.physical_exam_other}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="grid grid-cols-3 gap-2 text-center">
                       {asm.temperature && (
                         <div className="p-2 bg-white rounded-lg border border-slate-200">
@@ -1073,6 +1118,18 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
                       <td className="py-1.5 font-semibold text-slate-600">Keluhan Utama</td>
                       <td className="py-1.5">{selectedVisit.main_complaint}</td>
                     </tr>
+                    {(() => {
+                      const asm = assessmentsMap.get(selectedVisit.id);
+                      if (!asm?.physical_exam && !asm?.physical_exam_other) return null;
+                      return (
+                        <tr className="border-b border-slate-100">
+                          <td className="py-1.5 font-semibold text-slate-600">Pemeriksaan Fisik</td>
+                          <td className="py-1.5">
+                            {[asm.physical_exam, asm.physical_exam_other].filter(Boolean).join(' • ')}
+                          </td>
+                        </tr>
+                      );
+                    })()}
                     <tr className="border-b border-slate-100">
                       <td className="py-1.5 font-semibold text-slate-600">Hasil Penanganan / Disposisi</td>
                       <td className="py-1.5 font-bold">
@@ -1201,6 +1258,52 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
                   />
                 </div>
               )}
+
+              {/* Pemeriksaan Fisik */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <span className="font-bold text-slate-800 text-[11px] block">Pemeriksaan Fisik</span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {PHYSICAL_EXAM_OPTIONS.map((item) => {
+                    const isChecked = editPhysicalFindings.includes(item);
+                    return (
+                      <label
+                        key={item}
+                        className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                          isChecked
+                            ? 'border-blue-700 bg-blue-50 text-blue-900'
+                            : 'border-slate-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() =>
+                            setEditPhysicalFindings((prev) =>
+                              prev.includes(item)
+                                ? prev.filter((x) => x !== item)
+                                : [...prev, item]
+                            )
+                          }
+                          className="rounded border-slate-300 text-blue-700"
+                        />
+                        <span>{item}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">
+                    Keluhan / Temuan Fisik Lainnya (Isi Manual)
+                  </label>
+                  <input
+                    type="text"
+                    value={editPhysicalOther}
+                    onChange={(e) => setEditPhysicalOther(e.target.value)}
+                    placeholder="Contoh: Luka robek ringan, ruam kulit..."
+                    className="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white"
+                  />
+                </div>
+              </div>
 
               {/* Tanda-tanda Vital */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
