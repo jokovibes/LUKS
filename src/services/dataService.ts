@@ -76,6 +76,13 @@ export class DataService {
     const disclaimer =
       'Kategori ini merupakan penanda administratif untuk membantu pemantauan, bukan diagnosis medis. Interpretasi hasil dan keputusan tindak lanjut harus dilakukan oleh tenaga kesehatan yang berwenang.';
 
+    if (!value || value <= 0) {
+      return {
+        classification: 'belum_diklasifikasikan',
+        parameterDisclaimer: disclaimer,
+      };
+    }
+
     // Normalise to mg/dL for parameter checking if input is in mmol/L
     let valMgDl = value;
     if (unit === 'mmol/L') {
@@ -481,6 +488,8 @@ export class DataService {
       this.logAudit(actor, 'UPDATE_RECORD', 'glucose_examinations', updated.id, {
         number: updated.examination_number,
         result_value: updated.result_value,
+        uric_acid_value: updated.uric_acid_value,
+        cholesterol_value: updated.cholesterol_value,
       });
       SupabaseSyncService.upsertRecord('glucose_examinations', updated);
       return updated;
@@ -495,6 +504,8 @@ export class DataService {
         fasting_duration_hours: examData.fasting_duration_hours,
         result_value: examData.result_value || 0,
         result_unit: examData.result_unit || 'mg/dL',
+        uric_acid_value: examData.uric_acid_value,
+        cholesterol_value: examData.cholesterol_value,
         symptoms: examData.symptoms,
         participant_condition: examData.participant_condition,
         examiner_id: actor.id,
@@ -515,6 +526,8 @@ export class DataService {
       this.logAudit(actor, 'CREATE_RECORD', 'glucose_examinations', newExam.id, {
         number: newExam.examination_number,
         result_value: newExam.result_value,
+        uric_acid_value: newExam.uric_acid_value,
+        cholesterol_value: newExam.cholesterol_value,
       });
       SupabaseSyncService.upsertRecord('glucose_examinations', newExam);
 

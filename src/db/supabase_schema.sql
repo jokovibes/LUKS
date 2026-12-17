@@ -94,8 +94,10 @@ CREATE TABLE IF NOT EXISTS public.glucose_examinations (
     examination_type VARCHAR(30) NOT NULL CHECK (examination_type IN ('puasa', 'sewaktu', 'setelah_makan')),
     last_meal_datetime TIMESTAMPTZ,
     fasting_duration_hours NUMERIC(4,1),
-    result_value NUMERIC(6,2) NOT NULL,
+    result_value NUMERIC(6,2) NOT NULL DEFAULT 0,
     result_unit VARCHAR(10) NOT NULL CHECK (result_unit IN ('mg/dL', 'mmol/L')),
+    uric_acid_value NUMERIC(5,2),
+    cholesterol_value NUMERIC(6,2),
     symptoms TEXT,
     participant_condition TEXT,
     examiner_id UUID NOT NULL REFERENCES public.profiles(id),
@@ -113,6 +115,9 @@ CREATE TABLE IF NOT EXISTS public.glucose_examinations (
     created_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta'),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta')
 );
+
+ALTER TABLE public.glucose_examinations ADD COLUMN IF NOT EXISTS uric_acid_value NUMERIC(5,2);
+ALTER TABLE public.glucose_examinations ADD COLUMN IF NOT EXISTS cholesterol_value NUMERIC(6,2);
 
 -- 5. GLUCOSE FOLLOW UPS (Tindak Lanjut Pemeriksaan Gula Darah)
 CREATE TABLE IF NOT EXISTS public.glucose_follow_ups (

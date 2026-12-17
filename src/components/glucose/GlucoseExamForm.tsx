@@ -63,6 +63,8 @@ export const GlucoseExamForm: React.FC<GlucoseExamFormProps> = ({
   const [fastingDurationHours, setFastingDurationHours] = useState<string>('');
   const [resultValue, setResultValue] = useState<string>('');
   const [resultUnit, setResultUnit] = useState<GlucoseUnit>('mg/dL');
+  const [uricAcidValue, setUricAcidValue] = useState<string>('');
+  const [cholesterolValue, setCholesterolValue] = useState<string>('');
   const [symptoms, setSymptoms] = useState('');
   const [participantCondition, setParticipantCondition] = useState('');
   const [deviceName, setDeviceName] = useState('Accu-Chek Instant #UKS-01');
@@ -134,8 +136,26 @@ export const GlucoseExamForm: React.FC<GlucoseExamFormProps> = ({
     }
 
     const numValue = parseFloat(resultValue);
-    if (!isDraft && (isNaN(numValue) || numValue <= 0 || numValue > 1000)) {
-      setFormError('Masukkan angka hasil pemeriksaan gula darah yang valid (misal: 110 mg/dL).');
+    const hasGlucose = !isNaN(numValue) && numValue > 0;
+    const numUricAcid = parseFloat(uricAcidValue);
+    const hasUricAcid = !isNaN(numUricAcid) && numUricAcid > 0;
+    const numCholesterol = parseFloat(cholesterolValue);
+    const hasCholesterol = !isNaN(numCholesterol) && numCholesterol > 0;
+
+    if (resultValue.trim() !== '' && (isNaN(numValue) || numValue <= 0 || numValue > 1000)) {
+      setFormError('Masukkan angka hasil gula darah yang valid (1 - 1000).');
+      return;
+    }
+    if (uricAcidValue.trim() !== '' && (isNaN(numUricAcid) || numUricAcid <= 0 || numUricAcid > 30)) {
+      setFormError('Masukkan angka hasil asam urat yang valid (misal: 5.4 mg/dL, maks 30).');
+      return;
+    }
+    if (cholesterolValue.trim() !== '' && (isNaN(numCholesterol) || numCholesterol <= 0 || numCholesterol > 1000)) {
+      setFormError('Masukkan angka hasil kolesterol yang valid (misal: 185 mg/dL, maks 1000).');
+      return;
+    }
+    if (!isDraft && !hasGlucose && !hasUricAcid && !hasCholesterol) {
+      setFormError('Masukkan minimal satu hasil pemeriksaan darah (Gula Darah, Asam Urat, atau Kolesterol).');
       return;
     }
 
@@ -148,8 +168,10 @@ export const GlucoseExamForm: React.FC<GlucoseExamFormProps> = ({
           examination_type: examType,
           last_meal_datetime: lastMealDateTime ? new Date(lastMealDateTime).toISOString() : undefined,
           fasting_duration_hours: fastingDurationHours ? parseFloat(fastingDurationHours) : undefined,
-          result_value: isNaN(numValue) ? 0 : numValue,
+          result_value: hasGlucose ? numValue : 0,
           result_unit: resultUnit,
+          uric_acid_value: hasUricAcid ? numUricAcid : undefined,
+          cholesterol_value: hasCholesterol ? numCholesterol : undefined,
           symptoms: symptoms.trim() || undefined,
           participant_condition: participantCondition.trim() || undefined,
           device_name: deviceName,
@@ -192,6 +214,8 @@ export const GlucoseExamForm: React.FC<GlucoseExamFormProps> = ({
       // Reset form
       setExamNumber(DataService.generateSequentialNumber('GDS'));
       setResultValue('');
+      setUricAcidValue('');
+      setCholesterolValue('');
       setSymptoms('');
       setParticipantCondition('');
       setNotes('');
@@ -237,7 +261,7 @@ export const GlucoseExamForm: React.FC<GlucoseExamFormProps> = ({
             <span>Pendaftaran & Pemeriksaan Gula Darah</span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Skrining berkala dan pencatatan hasil pemeriksaan gula darah siswa serta karyawan Lazuardi.
+            Skrining berkala dan pencatatan hasil pemeriksaan gula darah, asam urat, serta kolesterol siswa dan karyawan Lazuardi.
           </p>
         </div>
 
@@ -607,6 +631,100 @@ export const GlucoseExamForm: React.FC<GlucoseExamFormProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* PEMERIKSAAN DARAH TAMBAHAN: ASAM URAT & KOLESTEROL */}
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-800">
+                  Pemeriksaan Darah Tambahan (Asam Urat &amp; Kolesterol):
+                </label>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  Satuan standar: mg/dL
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Asam Urat */}
+                <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Asam Urat (Uric Acid)</label>
+                    {uricAcidValue && !isNaN(parseFloat(uricAcidValue)) && parseFloat(uricAcidValue) > 0 && (
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          parseFloat(uricAcidValue) > (participant?.gender === 'P' ? 6.0 : 7.0)
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {parseFloat(uricAcidValue) > (participant?.gender === 'P' ? 6.0 : 7.0)
+                          ? 'Di Atas Normal'
+                          : 'Normal'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="30"
+                      value={uricAcidValue}
+                      onChange={(e) => setUricAcidValue(e.target.value)}
+                      placeholder="Contoh: 5.4"
+                      className="w-full text-lg font-mono font-bold px-3.5 py-2.5 pr-16 bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 rounded-xl text-slate-900"
+                    />
+                    <span className="absolute right-3.5 top-3 font-mono font-bold text-slate-400 text-xs">
+                      mg/dL
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Rujukan administratif: Pria 3.4–7.0 • Wanita 2.4–6.0 mg/dL
+                  </p>
+                </div>
+
+                {/* Kolesterol */}
+                <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Kolesterol Total</label>
+                    {cholesterolValue && !isNaN(parseFloat(cholesterolValue)) && parseFloat(cholesterolValue) > 0 && (
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          parseFloat(cholesterolValue) >= 240
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : parseFloat(cholesterolValue) >= 200
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {parseFloat(cholesterolValue) >= 240
+                          ? 'Tinggi'
+                          : parseFloat(cholesterolValue) >= 200
+                          ? 'Batas Tinggi'
+                          : 'Normal'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="1"
+                      min="0"
+                      max="1000"
+                      value={cholesterolValue}
+                      onChange={(e) => setCholesterolValue(e.target.value)}
+                      placeholder="Contoh: 185"
+                      className="w-full text-lg font-mono font-bold px-3.5 py-2.5 pr-16 bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 rounded-xl text-slate-900"
+                    />
+                    <span className="absolute right-3.5 top-3 font-mono font-bold text-slate-400 text-xs">
+                      mg/dL
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Rujukan administratif: Normal &lt; 200 • Batas Tinggi 200–239 • Tinggi ≥ 240 mg/dL
+                  </p>
+                </div>
+              </div>
             </div>
 
             {/* Gejala & Kondisi Saat Diperiksa */}

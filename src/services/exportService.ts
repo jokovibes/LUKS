@@ -63,8 +63,10 @@ export class ExportService {
         'Jenis Kelamin': part?.gender === 'L' ? 'Laki-laki' : 'Perempuan',
         'Jenis Tes': typeLabelMap[exam.examination_type] || exam.examination_type,
         'Lama Puasa (Jam)': exam.fasting_duration_hours || '-',
-        'Hasil': exam.result_value,
-        'Satuan': exam.result_unit,
+        'Hasil Gula Darah': exam.result_value > 0 ? exam.result_value : '-',
+        'Satuan': exam.result_value > 0 ? exam.result_unit : '-',
+        'Asam Urat (mg/dL)': exam.uric_acid_value != null && exam.uric_acid_value > 0 ? exam.uric_acid_value : '-',
+        'Kolesterol (mg/dL)': exam.cholesterol_value != null && exam.cholesterol_value > 0 ? exam.cholesterol_value : '-',
         'Klasifikasi Administratif': classLabelMap[exam.classification] || exam.classification,
         'Keluhan / Gejala': exam.symptoms || '-',
         'Kondisi Peserta': exam.participant_condition || '-',
@@ -80,7 +82,7 @@ export class ExportService {
     const colWidths = [
       { wch: 5 }, { wch: 22 }, { wch: 20 }, { wch: 12 }, { wch: 16 },
       { wch: 26 }, { wch: 24 }, { wch: 14 }, { wch: 24 }, { wch: 18 },
-      { wch: 10 }, { wch: 10 }, { wch: 22 }, { wch: 30 }, { wch: 30 },
+      { wch: 16 }, { wch: 10 }, { wch: 18 }, { wch: 18 }, { wch: 22 }, { wch: 30 }, { wch: 30 },
       { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 30 }
     ];
     worksheet['!cols'] = colWidths;

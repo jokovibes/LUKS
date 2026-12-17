@@ -133,8 +133,10 @@ CREATE TABLE IF NOT EXISTS public.glucose_examinations (
     examination_type VARCHAR(30) NOT NULL CHECK (examination_type IN ('puasa', 'sewaktu', 'setelah_makan')),
     last_meal_datetime TIMESTAMPTZ,
     fasting_duration_hours NUMERIC(4,1),
-    result_value NUMERIC(6,2) NOT NULL,
+    result_value NUMERIC(6,2) NOT NULL DEFAULT 0,
     result_unit VARCHAR(10) NOT NULL CHECK (result_unit IN ('mg/dL', 'mmol/L')),
+    uric_acid_value NUMERIC(5,2),
+    cholesterol_value NUMERIC(6,2),
     symptoms TEXT,
     participant_condition TEXT,
     examiner_id UUID NOT NULL REFERENCES public.profiles(id),
@@ -149,6 +151,9 @@ CREATE TABLE IF NOT EXISTS public.glucose_examinations (
     created_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta'),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Jakarta')
 );
+
+ALTER TABLE public.glucose_examinations ADD COLUMN IF NOT EXISTS uric_acid_value NUMERIC(5,2);
+ALTER TABLE public.glucose_examinations ADD COLUMN IF NOT EXISTS cholesterol_value NUMERIC(6,2);
 
 -- 7. GLUCOSE FOLLOW UPS (Tindak Lanjut Pemeriksaan Gula Darah)
 CREATE TABLE IF NOT EXISTS public.glucose_follow_ups (
@@ -358,6 +363,14 @@ ALTER TABLE public.uks_assessments
 COMMENT ON COLUMN public.uks_assessments.physical_exam IS 'Temuan pemeriksaan fisik (Luka Lecet, Memar, Bengkak, Benjol)';
 COMMENT ON COLUMN public.uks_assessments.physical_exam_other IS 'Keluhan atau temuan pemeriksaan fisik lainnya (isian manual)';`;
 
+export const BLOOD_EXAM_MIGRATION_SQL = `-- Migrasi Penambahan Kolom Asam Urat & Kolesterol pada Tabel glucose_examinations
+ALTER TABLE public.glucose_examinations
+    ADD COLUMN IF NOT EXISTS uric_acid_value NUMERIC(5,2),
+    ADD COLUMN IF NOT EXISTS cholesterol_value NUMERIC(6,2);
+
+COMMENT ON COLUMN public.glucose_examinations.uric_acid_value IS 'Nilai hasil pemeriksaan asam urat dalam satuan mg/dL';
+COMMENT ON COLUMN public.glucose_examinations.cholesterol_value IS 'Nilai hasil pemeriksaan kolesterol total dalam satuan mg/dL';`;
+
 export const SupabaseSetupGuide: React.FC = () => {
   const [connectionStatus, setConnectionStatus] = useState<{
     isConfigured: boolean;
@@ -375,6 +388,7 @@ export const SupabaseSetupGuide: React.FC = () => {
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedMigration, setCopiedMigration] = useState(false);
+  const [copiedBloodMigration, setCopiedBloodMigration] = useState(false);
 
   const checkStatus = async () => {
     setIsTesting(true);
@@ -412,6 +426,12 @@ export const SupabaseSetupGuide: React.FC = () => {
     navigator.clipboard.writeText(PHYSICAL_EXAM_MIGRATION_SQL);
     setCopiedMigration(true);
     setTimeout(() => setCopiedMigration(false), 2500);
+  };
+
+  const copyBloodMigrationSql = () => {
+    navigator.clipboard.writeText(BLOOD_EXAM_MIGRATION_SQL);
+    setCopiedBloodMigration(true);
+    setTimeout(() => setCopiedBloodMigration(false), 2500);
   };
 
   const downloadSqlFile = () => {
@@ -641,6 +661,32 @@ export const SupabaseSetupGuide: React.FC = () => {
           </div>
           <pre className="p-3.5 bg-slate-950 text-emerald-300 font-mono text-[11px] rounded-xl overflow-x-auto custom-scrollbar border border-slate-800 leading-relaxed">
             {PHYSICAL_EXAM_MIGRATION_SQL}
+          </pre>
+        </div>
+
+        {/* Quick Migration SQL Box for Asam Urat & Kolesterol */}
+        <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h4 className="font-bold text-xs text-emerald-950 flex items-center gap-1.5">
+                <Code2 className="w-4 h-4 text-emerald-700" />
+                Skrip SQL Editor: Tambah Kolom Asam Urat &amp; Kolesterol (Jika Tabel Sudah Ada)
+              </h4>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Jalankan skrip singkat ini di Supabase SQL Editor agar kolom <code className="font-mono text-emerald-800">uric_acid_value</code> dan <code className="font-mono text-emerald-800">cholesterol_value</code> tersimpan di tabel <code className="font-mono text-emerald-800">glucose_examinations</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={copyBloodMigrationSql}
+              className="px-3.5 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs shrink-0 self-start sm:self-auto"
+            >
+              {copiedBloodMigration ? <Check className="w-3.5 h-3.5 text-emerald-200" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedBloodMigration ? 'SQL Tersalin!' : 'Salin SQL Asam Urat & Kolesterol'}
+            </button>
+          </div>
+          <pre className="p-3.5 bg-slate-950 text-emerald-300 font-mono text-[11px] rounded-xl overflow-x-auto custom-scrollbar border border-slate-800 leading-relaxed">
+            {BLOOD_EXAM_MIGRATION_SQL}
           </pre>
         </div>
 

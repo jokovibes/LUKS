@@ -82,11 +82,14 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
   const [editType, setEditType] = useState<GlucoseExamType>('sewaktu');
   const [editValue, setEditValue] = useState<number>(0);
   const [editUnit, setEditUnit] = useState<'mg/dL' | 'mmol/L'>('mg/dL');
+  const [editUricAcid, setEditUricAcid] = useState<string>('');
+  const [editCholesterol, setEditCholesterol] = useState<string>('');
   const [editFastingHours, setEditFastingHours] = useState<number | undefined>();
   const [editSymptoms, setEditSymptoms] = useState('');
   const [editCondition, setEditCondition] = useState('');
   const [editDevice, setEditDevice] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
   const [examToDelete, setExamToDelete] = useState<GlucoseExamination | null>(null);
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
 
@@ -157,7 +160,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
   // Prepare trend data for a participant
   const getParticipantTrendData = (partId: string) => {
     return allExams
-      .filter((e) => e.participant_id === partId && e.record_status === 'resmi')
+      .filter((e) => e.participant_id === partId && e.record_status === 'resmi' && e.result_value > 0)
       .sort((a, b) => new Date(a.examination_datetime).getTime() - new Date(b.examination_datetime).getTime())
       .map((e) => ({
         date: new Date(e.examination_datetime).toLocaleDateString('id-ID', {
@@ -178,6 +181,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
       .filter(
         (e) =>
           e.participant_id === currentExam.participant_id &&
+          e.result_value > 0 &&
           new Date(e.examination_datetime) < new Date(currentExam.examination_datetime)
       )
       .sort((a, b) => new Date(b.examination_datetime).getTime() - new Date(a.examination_datetime).getTime());
@@ -186,6 +190,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
 
   const handleOpenEdit = (exam: GlucoseExamination) => {
     setEditingExam(exam);
+    setEditError(null);
     const d = new Date(exam.examination_datetime);
     const tzOffset = d.getTimezoneOffset() * 60000;
     const localISOTime = new Date(d.getTime() - tzOffset).toISOString().slice(0, 16);
@@ -193,6 +198,8 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
     setEditType(exam.examination_type);
     setEditValue(exam.result_value);
     setEditUnit(exam.result_unit);
+    setEditUricAcid(exam.uric_acid_value != null && exam.uric_acid_value > 0 ? String(exam.uric_acid_value) : '');
+    setEditCholesterol(exam.cholesterol_value != null && exam.cholesterol_value > 0 ? String(exam.cholesterol_value) : '');
     setEditFastingHours(exam.fasting_duration_hours);
     setEditSymptoms(exam.symptoms || '');
     setEditCondition(exam.participant_condition || '');
@@ -203,13 +210,28 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingExam || !currentUser) return;
+    setEditError(null);
+
+    const uricNum = parseFloat(editUricAcid);
+    const cholNum = parseFloat(editCholesterol);
+    const hasGlucose = Number(editValue) > 0;
+    const hasUricAcid = editUricAcid.trim() !== '' && !isNaN(uricNum) && uricNum > 0;
+    const hasCholesterol = editCholesterol.trim() !== '' && !isNaN(cholNum) && cholNum > 0;
+
+    if (!hasGlucose && !hasUricAcid && !hasCholesterol) {
+      setEditError('Minimal satu hasil pemeriksaan (Gula Darah, Asam Urat, atau Kolesterol) harus diisi lebih dari 0.');
+      return;
+    }
+
     DataService.saveGlucoseExamination(
       {
         id: editingExam.id,
         examination_datetime: new Date(editDatetime).toISOString(),
         examination_type: editType,
-        result_value: Number(editValue),
+        result_value: hasGlucose ? Number(editValue) : 0,
         result_unit: editUnit,
+        uric_acid_value: hasUricAcid ? uricNum : undefined,
+        cholesterol_value: hasCholesterol ? cholNum : undefined,
         fasting_duration_hours: editType === 'puasa' ? Number(editFastingHours) || undefined : undefined,
         symptoms: editSymptoms,
         participant_condition: editCondition,
@@ -542,24 +564,26 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
 
       {/* Table of Results */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto custom-scrollbar">
+          <table className="w-full min-w-[1040px] text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold tracking-wider text-[11px]">
               <tr>
-                <th className="py-3.5 px-4">No. Pemeriksaan</th>
-                <th className="py-3.5 px-4">Tanggal & Jam (WIB)</th>
-                <th className="py-3.5 px-4">Nama Peserta</th>
-                <th className="py-3.5 px-4">Jenis Tes</th>
-                <th className="py-3.5 px-4 text-right">Hasil Pengukuran</th>
-                <th className="py-3.5 px-4">Klasifikasi</th>
-                <th className="py-3.5 px-4">Pemeriksa</th>
-                <th className="py-3.5 px-4 text-center">Aksi</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">No. Pemeriksaan</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Tanggal & Jam (WIB)</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Nama Peserta</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Jenis Tes</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Gula Darah</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Asam Urat</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Kolesterol</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Klasifikasi</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Pemeriksa</th>
+                <th className="py-3.5 px-4 text-center whitespace-nowrap">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
               {filteredExams.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     <Activity className="w-8 h-8 mx-auto mb-2 opacity-30" />
                     Tidak ada catatan pemeriksaan yang cocok dengan filter.
                   </td>
@@ -567,10 +591,9 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
               ) : (
                 filteredExams.map((exam) => {
                   const part = exam.participant;
-                  const unitName = part?.unit_id ? unitMap.get(part.unit_id) || '' : '';
                   return (
                     <tr key={exam.id} className="hover:bg-blue-50/40 transition">
-                      <td className="py-3.5 px-4 font-mono font-bold text-blue-900">
+                      <td className="py-3.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap">
                         {exam.examination_number}
                         {exam.record_status === 'draft' && (
                           <span className="ml-1 text-[9px] uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-sans">
@@ -578,7 +601,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-600">
+                      <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
                         {new Date(exam.examination_datetime).toLocaleDateString('id-ID', {
                           timeZone: 'Asia/Jakarta',
                           day: 'numeric',
@@ -593,22 +616,66 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
                         })}{' '}
                         WIB
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 min-w-[180px]">
                         <div className="font-bold text-slate-900">{part?.full_name || '-'}</div>
                         <div className="text-[10px] text-slate-500 font-mono">
                           {part?.employee_or_student_id} • {part?.category === 'siswa' ? 'Siswa' : 'Karyawan'}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-700">
+                      <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
                         {typeLabelMap[exam.examination_type]}
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <span className="font-mono font-bold text-sm text-slate-900">
-                          {exam.result_value}
-                        </span>{' '}
-                        <span className="text-[10px] text-slate-500">{exam.result_unit}</span>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        {exam.result_value > 0 ? (
+                          <>
+                            <span className="font-mono font-bold text-sm text-slate-900">
+                              {exam.result_value}
+                            </span>{' '}
+                            <span className="text-[10px] text-slate-500">{exam.result_unit}</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        {exam.uric_acid_value != null && exam.uric_acid_value > 0 ? (
+                          <>
+                            <span
+                              className={`font-mono font-bold text-sm ${
+                                exam.uric_acid_value > (part?.gender === 'P' ? 6.0 : 7.0)
+                                  ? 'text-rose-700'
+                                  : 'text-slate-900'
+                              }`}
+                            >
+                              {exam.uric_acid_value}
+                            </span>{' '}
+                            <span className="text-[10px] text-slate-500">mg/dL</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        {exam.cholesterol_value != null && exam.cholesterol_value > 0 ? (
+                          <>
+                            <span
+                              className={`font-mono font-bold text-sm ${
+                                exam.cholesterol_value >= 240
+                                  ? 'text-rose-700'
+                                  : exam.cholesterol_value >= 200
+                                  ? 'text-amber-700'
+                                  : 'text-slate-900'
+                              }`}
+                            >
+                              {exam.cholesterol_value}
+                            </span>{' '}
+                            <span className="text-[10px] text-slate-500">mg/dL</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
                           className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase ${
                             classificationColorMap[exam.classification].bg
@@ -617,7 +684,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
                           {classificationColorMap[exam.classification].label}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-600 text-[11px]">
+                      <td className="py-3.5 px-4 text-slate-600 text-[11px] whitespace-nowrap">
                         {exam.examiner_name}
                       </td>
                       <td className="py-3.5 px-4 text-center">
@@ -738,16 +805,41 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
               <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-[11px] text-blue-800 font-semibold">Jenis Tes:</div>
+                    <div className="text-[11px] text-blue-800 font-semibold">Jenis Tes Gula Darah:</div>
                     <div className="text-sm font-bold text-blue-950">
                       {typeLabelMap[selectedExam.examination_type]}
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-[11px] text-blue-800 font-semibold">Hasil Pengukuran:</div>
+                    <div className="text-[11px] text-blue-800 font-semibold">Hasil Gula Darah:</div>
                     <div className="text-2xl font-mono font-bold text-blue-950">
-                      {selectedExam.result_value}{' '}
-                      <span className="text-sm font-normal">{selectedExam.result_unit}</span>
+                      {selectedExam.result_value > 0 ? (
+                        <>
+                          {selectedExam.result_value}{' '}
+                          <span className="text-sm font-normal">{selectedExam.result_unit}</span>
+                        </>
+                      ) : (
+                        <span className="text-sm font-normal text-slate-500">-</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-blue-200">
+                  <div className="bg-white/80 p-2.5 rounded-lg border border-blue-100">
+                    <div className="text-[10px] text-slate-500 font-semibold">Asam Urat</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                      {selectedExam.uric_acid_value != null && selectedExam.uric_acid_value > 0
+                        ? `${selectedExam.uric_acid_value} mg/dL`
+                        : '-'}
+                    </div>
+                  </div>
+                  <div className="bg-white/80 p-2.5 rounded-lg border border-blue-100">
+                    <div className="text-[10px] text-slate-500 font-semibold">Kolesterol Total</div>
+                    <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                      {selectedExam.cholesterol_value != null && selectedExam.cholesterol_value > 0
+                        ? `${selectedExam.cholesterol_value} mg/dL`
+                        : '-'}
                     </div>
                   </div>
                 </div>
@@ -766,6 +858,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
 
               {/* Comparison with Previous Checkup */}
               {(() => {
+                if (selectedExam.result_value <= 0) return null;
                 const prev = getPreviousExam(selectedExam);
                 if (!prev) return null;
                 const diff = (selectedExam.result_value - prev.result_value).toFixed(1);
@@ -946,9 +1039,27 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
                       </td>
                     </tr>
                     <tr className="border-b border-slate-100 bg-blue-50/50">
-                      <td className="py-2.5 font-bold text-blue-950">Hasil Pemeriksaan</td>
+                      <td className="py-2.5 font-bold text-blue-950">Hasil Gula Darah</td>
                       <td className="py-2.5 font-mono font-extrabold text-base text-blue-950">
-                        {selectedExam.result_value} {selectedExam.result_unit}
+                        {selectedExam.result_value > 0
+                          ? `${selectedExam.result_value} ${selectedExam.result_unit}`
+                          : '-'}
+                      </td>
+                    </tr>
+                    <tr className="border-b border-slate-100">
+                      <td className="py-1.5 font-semibold text-slate-600">Asam Urat</td>
+                      <td className="py-1.5 font-mono font-bold text-slate-900">
+                        {selectedExam.uric_acid_value != null && selectedExam.uric_acid_value > 0
+                          ? `${selectedExam.uric_acid_value} mg/dL`
+                          : '-'}
+                      </td>
+                    </tr>
+                    <tr className="border-b border-slate-100">
+                      <td className="py-1.5 font-semibold text-slate-600">Kolesterol Total</td>
+                      <td className="py-1.5 font-mono font-bold text-slate-900">
+                        {selectedExam.cholesterol_value != null && selectedExam.cholesterol_value > 0
+                          ? `${selectedExam.cholesterol_value} mg/dL`
+                          : '-'}
                       </td>
                     </tr>
                     <tr className="border-b border-slate-100">
@@ -1148,6 +1259,13 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
             </div>
 
             <form onSubmit={handleSaveEdit} className="p-6 space-y-4 text-xs overflow-y-auto">
+              {editError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Waktu Pemeriksaan *</label>
@@ -1176,21 +1294,21 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Nilai Glukosa *</label>
+                  <label className="font-bold text-slate-700 block mb-1">Nilai Glukosa</label>
                   <input
                     type="number"
                     step="0.1"
-                    min="1"
+                    min="0"
                     max="1000"
-                    required
-                    value={editValue}
+                    value={editValue || ''}
                     onChange={(e) => setEditValue(parseFloat(e.target.value) || 0)}
+                    placeholder="Kosongkan jika tidak diperiksa"
                     className="w-full text-xs font-mono font-bold text-slate-900 border border-slate-300 rounded-xl p-2.5 bg-white"
                   />
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Satuan Hasil *</label>
+                  <label className="font-bold text-slate-700 block mb-1">Satuan Hasil Glukosa</label>
                   <select
                     value={editUnit}
                     onChange={(e) => setEditUnit(e.target.value as 'mg/dL' | 'mmol/L')}
@@ -1199,6 +1317,36 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
                     <option value="mg/dL">mg/dL</option>
                     <option value="mmol/L">mmol/L</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Asam Urat (mg/dL)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="30"
+                    value={editUricAcid}
+                    onChange={(e) => setEditUricAcid(e.target.value)}
+                    placeholder="Contoh: 5.4"
+                    className="w-full text-xs font-mono font-bold text-slate-900 border border-slate-300 rounded-xl p-2.5 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Kolesterol Total (mg/dL)</label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    max="1000"
+                    value={editCholesterol}
+                    onChange={(e) => setEditCholesterol(e.target.value)}
+                    placeholder="Contoh: 185"
+                    className="w-full text-xs font-mono font-bold text-slate-900 border border-slate-300 rounded-xl p-2.5 bg-white"
+                  />
                 </div>
               </div>
 
@@ -1299,7 +1447,10 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
               <p>Apakah Anda yakin ingin menghapus data pemeriksaan berikut?</p>
               <div className="font-bold text-slate-900">{examToDelete.participant?.full_name}</div>
               <div className="text-[11px] font-mono text-slate-600">
-                No: {examToDelete.examination_number} • Hasil: {examToDelete.result_value} {examToDelete.result_unit}
+                No: {examToDelete.examination_number}
+                {examToDelete.result_value > 0 ? ` • Glukosa: ${examToDelete.result_value} ${examToDelete.result_unit}` : ''}
+                {examToDelete.uric_acid_value ? ` • Asam Urat: ${examToDelete.uric_acid_value} mg/dL` : ''}
+                {examToDelete.cholesterol_value ? ` • Kolesterol: ${examToDelete.cholesterol_value} mg/dL` : ''}
               </div>
               <p className="text-[10px] text-rose-700 font-semibold pt-1">
                 Tindakan ini tidak dapat dibatalkan dan akan dicatat dalam jejak audit sistem.

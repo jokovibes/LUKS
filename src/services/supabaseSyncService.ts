@@ -250,6 +250,8 @@ class SupabaseSyncServiceClass {
         fasting_duration_hours: e.fasting_duration_hours || null,
         result_value: e.result_value,
         result_unit: e.result_unit,
+        uric_acid_value: e.uric_acid_value ?? null,
+        cholesterol_value: e.cholesterol_value ?? null,
         symptoms: e.symptoms || null,
         participant_condition: e.participant_condition || null,
         examiner_id: ensureUuid(e.examiner_id),
@@ -519,6 +521,28 @@ class SupabaseSyncServiceClass {
           return {
             success: true,
             error: 'Kolom pemeriksaan fisik belum ada di tabel Supabase uks_assessments. Jalankan skrip SQL migrasi di SQL Editor.',
+          };
+        }
+        error = retryResult.error;
+      }
+      if (
+        error &&
+        tableName === 'glucose_examinations' &&
+        (error.code === 'PGRST204' ||
+          error.message?.includes('uric_acid_value') ||
+          error.message?.includes('cholesterol_value')) &&
+        (sanitized.uric_acid_value !== undefined || sanitized.cholesterol_value !== undefined)
+      ) {
+        const withoutExtraBlood = { ...sanitized };
+        delete withoutExtraBlood.uric_acid_value;
+        delete withoutExtraBlood.cholesterol_value;
+        const retryResult = await supabase.from(tableName).upsert(withoutExtraBlood, { onConflict });
+        if (!retryResult.error) {
+          this.syncStatus.isConnected = true;
+          return {
+            success: true,
+            error:
+              'Kolom uric_acid_value / cholesterol_value belum ada di tabel Supabase glucose_examinations. Jalankan skrip SQL migrasi di SQL Editor.',
           };
         }
         error = retryResult.error;

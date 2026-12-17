@@ -93,6 +93,8 @@ export interface GlucoseExamination {
   fasting_duration_hours?: number;
   result_value: number; // e.g. 115.5
   result_unit: GlucoseUnit; // mg/dL or mmol/L
+  uric_acid_value?: number; // Asam Urat (mg/dL)
+  cholesterol_value?: number; // Kolesterol Total (mg/dL)
   symptoms?: string;
   participant_condition?: string;
   examiner_id: string;
