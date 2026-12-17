@@ -261,34 +261,83 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
     setReloadKey((prev) => prev + 1);
   };
 
-  const handleImportGlucoseExams = (rows: string[][]): { successCount: number; errors: string[] } => {
+  const handleImportGlucoseExams = (
+    rows: string[][],
+    headers?: string[]
+  ): { successCount: number; errors: string[] } => {
     let successCount = 0;
     const errors: string[] = [];
     const profiles = DataService.getProfiles();
 
+    const normalizedHeaders = (headers || []).map((h) => h.toLowerCase().trim());
+    const findHeaderIdx = (keywords: string[], fallbackIdx?: number): number => {
+      if (normalizedHeaders.length > 0) {
+        const idx = normalizedHeaders.findIndex((h) => keywords.some((kw) => h.includes(kw)));
+        if (idx !== -1) return idx;
+      }
+      return fallbackIdx !== undefined ? fallbackIdx : -1;
+    };
+
+    const hasBloodPanelHeaders =
+      normalizedHeaders.some((h) => h.includes('asam urat') || h.includes('kolesterol'));
+
     rows.forEach((row, idx) => {
       const rowNum = idx + 2;
-      const nisNiy = row[0]?.trim() || '';
-      const patientName = row[1]?.trim() || '';
-      const dateStr = row[2]?.trim() || '';
-      const typeRaw = row[3]?.trim().toLowerCase() || 'sewaktu';
-      const valueRaw = row[4]?.trim() || '';
-      const unitRaw = row[5]?.trim() || 'mg/dL';
-      const fastingRaw = row[6]?.trim() || '';
-      const symptoms = row[7]?.trim() || '';
-      const condition = row[8]?.trim() || '';
-      const device = row[9]?.trim() || '';
-      const examinerName = row[10]?.trim() || currentUser?.full_name || 'Petugas UKS';
-      const notes = row[11]?.trim() || '';
+      const isLegacy12Col = !hasBloodPanelHeaders && row.length <= 12;
+
+      const getVal = (keywords: string[], legacyIdx: number, newIdx: number) => {
+        const headerIdx = findHeaderIdx(keywords);
+        if (headerIdx !== -1) return row[headerIdx]?.trim() || '';
+        const pos = isLegacy12Col ? legacyIdx : newIdx;
+        return pos >= 0 ? row[pos]?.trim() || '' : '';
+      };
+
+      const nisNiy = getVal(['nis', 'niy'], 0, 0);
+      const patientName = getVal(['nama peserta', 'nama'], 1, 1);
+      const dateStr = getVal(['tanggal', 'waktu'], 2, 2);
+      const typeRaw = (getVal(['jenis tes', 'jenis'], 3, 3) || 'sewaktu').toLowerCase();
+      const valueRaw = getVal(['hasil glukosa', 'glukosa', 'gula darah'], 4, 4);
+      const unitRaw = getVal(['satuan'], 5, 5) || 'mg/dL';
+      const uricRaw = isLegacy12Col
+        ? getVal(['asam urat'], -1, -1)
+        : getVal(['asam urat'], -1, 6);
+      const cholRaw = isLegacy12Col
+        ? getVal(['kolesterol'], -1, -1)
+        : getVal(['kolesterol'], -1, 7);
+      const fastingRaw = getVal(['lama puasa', 'puasa'], 6, 8);
+      const symptoms = getVal(['keluhan', 'gejala'], 7, 9);
+      const condition = getVal(['kondisi'], 8, 10);
+      const device = getVal(['alat'], 9, 11);
+      const examinerName = getVal(['petugas', 'pemeriksa'], 10, 12) || currentUser?.full_name || 'Petugas UKS';
+      const notes = getVal(['catatan'], 11, 13);
 
       if (!nisNiy && !patientName) {
         errors.push(`Baris ${rowNum}: NIS/NIY atau Nama Peserta wajib diisi.`);
         return;
       }
 
-      const numVal = parseFloat(valueRaw.replace(',', '.'));
-      if (isNaN(numVal) || numVal <= 0) {
-        errors.push(`Baris ${rowNum}: Hasil Glukosa harus berupa angka valid (contoh: 95, 110).`);
+      const numVal = valueRaw && valueRaw !== '-' ? parseFloat(valueRaw.replace(',', '.')) : NaN;
+      const uricVal = uricRaw && uricRaw !== '-' ? parseFloat(uricRaw.replace(',', '.')) : NaN;
+      const cholVal = cholRaw && cholRaw !== '-' ? parseFloat(cholRaw.replace(',', '.')) : NaN;
+
+      const hasGlucose = !isNaN(numVal) && numVal > 0 && numVal <= 1000;
+      const hasUricAcid = !isNaN(uricVal) && uricVal > 0 && uricVal <= 30;
+      const hasCholesterol = !isNaN(cholVal) && cholVal > 0 && cholVal <= 1000;
+
+      if (valueRaw && valueRaw !== '-' && !hasGlucose) {
+        errors.push(`Baris ${rowNum}: Hasil Glukosa harus berupa angka valid (1 - 1000).`);
+        return;
+      }
+      if (uricRaw && uricRaw !== '-' && !hasUricAcid) {
+        errors.push(`Baris ${rowNum}: Nilai Asam Urat harus berupa angka valid (0.1 - 30 mg/dL).`);
+        return;
+      }
+      if (cholRaw && cholRaw !== '-' && !hasCholesterol) {
+        errors.push(`Baris ${rowNum}: Nilai Kolesterol harus berupa angka valid (1 - 1000 mg/dL).`);
+        return;
+      }
+      if (!hasGlucose && !hasUricAcid && !hasCholesterol) {
+        errors.push(`Baris ${rowNum}: Minimal satu hasil pemeriksaan (Glukosa, Asam Urat, atau Kolesterol) wajib diisi.`);
         return;
       }
 
@@ -340,17 +389,19 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
         examType = 'setelah_makan';
       }
 
-      const fastingHours = fastingRaw ? parseInt(fastingRaw, 10) : undefined;
+      const fastingHours = fastingRaw ? parseFloat(fastingRaw.replace(',', '.')) : undefined;
       const unit = unitRaw.toLowerCase().includes('mmol') ? 'mmol/L' : 'mg/dL';
 
-      // Save glucose exam (classification is automatically evaluated by DataService)
+      // Save exam (classification is automatically evaluated by DataService)
       DataService.saveGlucoseExamination(
         {
           participant_id: participant.id,
           examination_datetime: examDateTime,
           examination_type: examType,
-          result_value: numVal,
+          result_value: hasGlucose ? numVal : 0,
           result_unit: unit,
+          uric_acid_value: hasUricAcid ? uricVal : undefined,
+          cholesterol_value: hasCholesterol ? cholVal : undefined,
           fasting_duration_hours: !isNaN(fastingHours as number) ? fastingHours : undefined,
           symptoms: symptoms || undefined,
           participant_condition: condition || undefined,
@@ -1478,12 +1529,12 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
         </div>
       )}
 
-      {/* CSV Import Modal Pemeriksaan Gula Darah */}
+      {/* CSV Import Modal Pemeriksaan Gula Darah, Asam Urat & Kolesterol */}
       <CsvImportModal
         isOpen={isCsvModalOpen}
         onClose={() => setIsCsvModalOpen(false)}
-        title="Import Data Pemeriksaan Gula Darah Massal (CSV)"
-        description="Unggah berkas CSV untuk mencatat hasil skrining dan pemeriksaan kadar glukosa darah peserta secara massal."
+        title="Import Data Pemeriksaan Gula Darah, Asam Urat & Kolesterol (CSV)"
+        description="Unggah berkas CSV untuk mencatat hasil pemeriksaan gula darah, asam urat, dan kolesterol peserta secara massal."
         expectedHeaders={[
           'NIS/NIY Peserta',
           'Nama Peserta',
@@ -1491,6 +1542,8 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
           'Jenis Tes (puasa/sewaktu/setelah_makan)',
           'Hasil Glukosa',
           'Satuan (mg/dL)',
+          'Asam Urat (mg/dL)',
+          'Kolesterol (mg/dL)',
           'Lama Puasa (Jam)',
           'Keluhan / Gejala',
           'Kondisi Saat Tes',
@@ -1499,7 +1552,7 @@ export const GlucoseExamList: React.FC<GlucoseExamListProps> = ({
           'Catatan',
         ]}
         sampleDownloadFn={() => CsvService.downloadGlucoseExaminationsTemplateCsv()}
-        sampleDownloadLabel="Unduh Contoh Format CSV Pemeriksaan Gula Darah"
+        sampleDownloadLabel="Unduh Contoh Format CSV Pemeriksaan Darah"
         onImport={handleImportGlucoseExams}
         onSuccess={() => setReloadKey((prev) => prev + 1)}
       />

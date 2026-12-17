@@ -312,28 +312,55 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
     setReloadKey((k) => k + 1);
   };
 
-  const handleImportVisits = (rows: string[][]): { successCount: number; errors: string[] } => {
+  const handleImportVisits = (rows: string[][], headers?: string[]): { successCount: number; errors: string[] } => {
     let successCount = 0;
     const errors: string[] = [];
     const profiles = DataService.getProfiles();
 
+    const normalizedHeaders = (headers || []).map((h) => h.toLowerCase().trim());
+    const findHeaderIdx = (keywords: string[], fallbackIdx?: number): number => {
+      if (normalizedHeaders.length > 0) {
+        const idx = normalizedHeaders.findIndex((h) => keywords.some((kw) => h.includes(kw)));
+        if (idx !== -1) return idx;
+      }
+      return fallbackIdx !== undefined ? fallbackIdx : -1;
+    };
+
+    const hasPhysicalExamHeader =
+      normalizedHeaders.some((h) => h.includes('pemeriksaan fisik') || h.includes('temuan fisik'));
+
     rows.forEach((row, idx) => {
       const rowNum = idx + 2;
-      const nisNiy = row[0]?.trim() || '';
-      const patientName = row[1]?.trim() || '';
-      const dateStr = row[2]?.trim() || '';
-      const reasonRaw = row[3]?.trim().toLowerCase() || 'sakit';
-      const complaint = row[4]?.trim() || '';
-      const location = row[5]?.trim() || '';
-      const companion = row[6]?.trim() || '';
-      const tempRaw = row[7]?.trim() || '';
-      const bpRaw = row[8]?.trim() || '';
-      const pulseRaw = row[9]?.trim() || '';
-      const oxygenRaw = row[10]?.trim() || '';
-      const treatment = row[11]?.trim() || '';
-      const medication = row[12]?.trim() || '';
-      const outcomeRaw = row[13]?.trim().toLowerCase() || 'kembali_ke_kelas';
-      const examinerName = row[14]?.trim() || currentUser?.full_name || 'Petugas UKS';
+      const isLegacy15Col = !hasPhysicalExamHeader && row.length <= 15;
+
+      const getVal = (keywords: string[], legacyIdx: number, newIdx: number) => {
+        const headerIdx = findHeaderIdx(keywords);
+        if (headerIdx !== -1) return row[headerIdx]?.trim() || '';
+        const pos = isLegacy15Col ? legacyIdx : newIdx;
+        return pos >= 0 ? row[pos]?.trim() || '' : '';
+      };
+
+      const nisNiy = getVal(['nis', 'niy'], 0, 0);
+      const patientName = getVal(['nama pasien', 'nama'], 1, 1);
+      const dateStr = getVal(['tanggal', 'waktu'], 2, 2);
+      const reasonRaw = (getVal(['alasan', 'penyebab'], 3, 3) || 'sakit').toLowerCase();
+      const complaint = getVal(['keluhan utama', 'keluhan'], 4, 4);
+      const location = getVal(['kronologi', 'lokasi'], 5, 5);
+      const companion = getVal(['pengantar', 'teman'], 6, 6);
+      const physicalExamRaw = isLegacy15Col
+        ? getVal(['pemeriksaan fisik'], -1, -1)
+        : getVal(['pemeriksaan fisik'], -1, 7);
+      const physicalOtherRaw = isLegacy15Col
+        ? getVal(['temuan fisik', 'fisik lainnya'], -1, -1)
+        : getVal(['temuan fisik', 'fisik lainnya'], -1, 8);
+      const tempRaw = getVal(['suhu'], 7, 9);
+      const bpRaw = getVal(['tekanan darah', 'tensi'], 8, 10);
+      const pulseRaw = getVal(['nadi'], 9, 11);
+      const oxygenRaw = getVal(['saturasi', 'spo2', 'oksigen'], 10, 12);
+      const treatment = getVal(['tindakan', 'penanganan'], 11, 13);
+      const medication = getVal(['obat'], 12, 14);
+      const outcomeRaw = (getVal(['disposisi', 'hasil'], 13, 15) || 'kembali_ke_kelas').toLowerCase();
+      const examinerName = getVal(['petugas', 'pemeriksa'], 14, 16) || currentUser?.full_name || 'Petugas UKS';
 
       if (!nisNiy && !patientName) {
         errors.push(`Baris ${rowNum}: NIS/NIY atau Nama Pasien wajib diisi.`);
@@ -404,6 +431,21 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
         outcome = 'dirujuk';
       }
 
+      // Normalize physical exam checklist items (Luka Lecet, Memar, Bengkak, Benjol)
+      const standardFindings = ['Luka Lecet', 'Memar', 'Bengkak', 'Benjol'];
+      const parsedFindings = physicalExamRaw
+        ? physicalExamRaw
+            .split(/[,;|/]+/)
+            .map((item) => item.trim())
+            .filter((item) => item && item !== '-')
+            .map((item) => {
+              const matched = standardFindings.find((std) => std.toLowerCase() === item.toLowerCase());
+              return matched || item;
+            })
+        : [];
+      const physicalExamStr = parsedFindings.length > 0 ? parsedFindings.join(', ') : undefined;
+      const physicalOtherStr = physicalOtherRaw && physicalOtherRaw !== '-' ? physicalOtherRaw : undefined;
+
       // Parse blood pressure
       let systolic: number | undefined;
       let diastolic: number | undefined;
@@ -431,6 +473,8 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
           handling_staff_name: examinerName,
         },
         {
+          physical_exam: physicalExamStr,
+          physical_exam_other: physicalOtherStr,
           temperature: !isNaN(tempNum as number) ? tempNum : undefined,
           systolic_pressure: systolic,
           diastolic_pressure: diastolic,
@@ -1490,7 +1534,7 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
         isOpen={isCsvModalOpen}
         onClose={() => setIsCsvModalOpen(false)}
         title="Import Data Kunjungan UKS Massal (CSV)"
-        description="Unggah berkas CSV untuk mencatat data riwayat kedatangan pasien UKS, keluhan, tanda vital, tindakan medis, dan disposisi sekaligus."
+        description="Unggah berkas CSV untuk mencatat data riwayat kedatangan pasien UKS, keluhan, pemeriksaan fisik, tanda vital, tindakan medis, dan disposisi sekaligus."
         expectedHeaders={[
           'NIS/NIY Pasien',
           'Nama Pasien',
@@ -1499,6 +1543,8 @@ export const UksVisitList: React.FC<UksVisitListProps> = ({
           'Keluhan Utama',
           'Lokasi Kejadian',
           'Pengantar',
+          'Pemeriksaan Fisik (Luka Lecet/Memar/Bengkak/Benjol)',
+          'Temuan Fisik Lainnya',
           'Suhu (°C)',
           'Tensi Darah',
           'Detak Nadi',

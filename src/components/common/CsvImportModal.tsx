@@ -25,7 +25,7 @@ interface CsvImportModalProps {
   expectedHeaders: string[];
   sampleDownloadFn: () => void;
   sampleDownloadLabel?: string;
-  onImport: (rows: string[][]) => { successCount: number; errors: string[] };
+  onImport: (rows: string[][], headers?: string[]) => { successCount: number; errors: string[] };
   onSuccess?: () => void;
 }
 
@@ -88,7 +88,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
 
     setTimeout(() => {
       try {
-        const result = onImport(parsedRows);
+        const result = onImport(parsedRows, headers);
         if (result.errors.length > 0) {
           setErrorList(result.errors);
         }
